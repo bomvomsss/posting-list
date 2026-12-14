@@ -1,1 +1,1 @@
-{"name":"글방","short_name":"글방","start_url":"./","display":"standalone","background_color":"#f6f4f1","theme_color":"#b3264b","lang":"ko","icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}
+{"name":"문서","short_name":"문서","start_url":"./","display":"standalone","background_color":"#f5f5f6","theme_color":"#55525b","lang":"ko","icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}

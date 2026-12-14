@@ -7,7 +7,7 @@ export default function Home({ docs, folders, loaded, notice, actions }) {
   const { ask, menu } = useUI();
   const [view, setViewState] = useState(() => LS.get('view', 'all'));
   const [q, setQ] = useState('');
-  const [sort, setSort] = useState(() => LS.get('sort', 'upd'));
+  const [sort, setSort] = useState(() => { const s = LS.get('sort', 'upd'); return s === 'len' ? 'upd' : s; }); // 'len'은 없어진 정렬
   const [mode, setMode] = useState(() => LS.get('mode', 'grid'));
   const impRef = useRef();
 
@@ -37,7 +37,6 @@ export default function Home({ docs, folders, loaded, notice, actions }) {
     if (s) a = a.filter((d) => `${d.title || ''} ${d.excerpt || ''} ${d.memo || ''}`.toLowerCase().includes(s));
     a = [...a].sort((x, y) =>
       sort === 'title' ? (x.title || '￿').localeCompare(y.title || '￿', 'ko')
-      : sort === 'len' ? (y.chars || 0) - (x.chars || 0)
       : sort === 'new' ? y.created - x.created
       : y.updated - x.updated);
     if (v !== 'trash' && sort === 'upd') a.sort((x, y) => (y.pinned ? 1 : 0) - (x.pinned ? 1 : 0));
@@ -109,8 +108,7 @@ export default function Home({ docs, folders, loaded, notice, actions }) {
   return (
     <section id="home">
       <aside id="side">
-        <div className="brand">글<i>방</i></div>
-        <div className="tag">나만의 집필실</div>
+        <div className="brand">문서</div>
         <nav className="nav">
           {items.map((i) => <Nv key={i.id} i={i} />)}
           <h3>작품 폴더<button type="button" onClick={actions.createFolder}>+ 새 폴더</button></h3>
@@ -129,7 +127,7 @@ export default function Home({ docs, folders, loaded, notice, actions }) {
       <div id="main">
         <div className="mhead">
           <div>
-            <div className="brand mbrand" style={{ display: 'none', fontSize: 22, margin: '0 0 10px' }}>글<i>방</i></div>
+            <div className="brand mbrand" style={{ display: 'none', fontSize: 22, margin: '0 0 10px' }}>문<i>서</i></div>
             <h1>{cur.name}</h1>
             {v.startsWith('f:') && (
               <button className="btn" type="button" style={{ minHeight: 36, marginTop: 8, fontSize: 14 }} onClick={(e) => folderMenu(v.slice(2), e.currentTarget)}>
@@ -159,7 +157,6 @@ export default function Home({ docs, folders, loaded, notice, actions }) {
             <option value="upd">최근 수정순</option>
             <option value="new">최근 만든순</option>
             <option value="title">제목순</option>
-            <option value="len">글자 많은순</option>
           </select>
           <button className="ib" type="button" aria-label="보기 방식 바꾸기" title="목록/카드 보기"
             onClick={() => { const m = mode === 'grid' ? 'list' : 'grid'; setMode(m); LS.set('mode', m); }}>

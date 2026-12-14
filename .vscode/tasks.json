@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "글방 개발 서버 (npm run dev)",
+      "label": "문서 개발 서버 (npm run dev)",
       "type": "npm",
       "script": "dev",
       "isBackground": true,

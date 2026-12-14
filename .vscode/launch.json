@@ -2,12 +2,12 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "크롬에서 글방 디버깅",
+      "name": "크롬에서 문서 디버깅",
       "type": "chrome",
       "request": "launch",
       "url": "http://localhost:5173",
       "webRoot": "${workspaceFolder}",
-      "preLaunchTask": "글방 개발 서버 (npm run dev)"
+      "preLaunchTask": "문서 개발 서버 (npm run dev)"
     }
   ]
 }

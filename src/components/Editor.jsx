@@ -3,8 +3,7 @@ import Icon from './Icon.jsx';
 import { useUI } from './UI.jsx';
 import { LS, STATUS, cleanHTML, countText, esc, fmt, hydrate, parseEmbed, resizeImg, sanitize, saveFile, toDataURL } from '../lib/util.js';
 
-const DEFAULT_PREFS = { font: 'serif', size: 18, lh: 1.9, indent: false };
-const FONTS = { serif: '"Gowun Batang",serif', myeongjo: '"Nanum Myeongjo",serif', sans: 'var(--sans)' };
+const DEFAULT_PREFS = { size: 18, lh: 1.9, indent: false };
 const STATE_CMDS = ['bold', 'italic', 'underline', 'strikeThrough', 'insertUnorderedList', 'insertOrderedList', 'justifyCenter', 'justifyRight'];
 const MAX_VIDEO = 25e6;
 
@@ -315,7 +314,7 @@ export default function Editor({ doc, folders, apiRef, loadBody, saveBody, updat
   const goal = doc.goal || 0;
   const pct = goal ? Math.min(100, (counts.all / goal) * 100) : 0;
   const folderName = folders.find((f) => f.id === doc.folder)?.name;
-  const edStyle = { '--wf': FONTS[prefs.font] || 'var(--serif)', '--wsz': prefs.size + 'px', '--wlh': prefs.lh };
+  const edStyle = { '--wsz': prefs.size + 'px', '--wlh': prefs.lh };
 
   return (
     <section id="editor">
@@ -444,7 +443,7 @@ export default function Editor({ doc, folders, apiRef, loadBody, saveBody, updat
           onCopy={async () => { try { await navigator.clipboard.writeText(counts.text.trim()); toast('본문을 복사했어요'); } catch { toast('복사하지 못했어요'); } }}
           onTxt={() => saveFile((doc.title || '제목 없음') + '.txt', (doc.title ? doc.title + '\n\n' : '') + counts.text.replace(/\n{3,}/g, '\n\n').trim() + '\n', 'text/plain')}
           onHtml={() => saveFile((doc.title || '제목 없음') + '.html',
-            `<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><title>${esc(doc.title)}</title><style>body{max-width:720px;margin:40px auto;padding:0 20px;font:18px/1.9 serif}img,video{max-width:100%}hr{border:0;text-align:center}hr::after{content:"* * *"}</style><h1>${esc(doc.title)}</h1>${cleanHTML(edRef.current).replace(/<figure class="emb"[^>]*data-url="([^"]*)"[^>]*><\/figure>/g, '<p><a href="$1">$1</a></p>')}</html>`,
+            `<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><title>${esc(doc.title)}</title><style>body{max-width:720px;margin:40px auto;padding:0 20px;font:18px/1.9 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}img,video{max-width:100%}hr{border:0;text-align:center}hr::after{content:"* * *"}</style><h1>${esc(doc.title)}</h1>${cleanHTML(edRef.current).replace(/<figure class="emb"[^>]*data-url="([^"]*)"[^>]*><\/figure>/g, '<p><a href="$1">$1</a></p>')}</html>`,
             'text/html')}
           onDup={async () => { await saveNow(); dupDoc(doc.id); }}
           onTrash={async () => { setSheet(false); await saveNow(); await setMeta({ trashed: true, trashedAt: Date.now() }); location.hash = 'home'; toast('휴지통으로 옮겼어요'); }}
@@ -496,9 +495,8 @@ function Sheet({ doc, folders, counts, prefs, setPrefs, onClose, setMeta, create
           clearTimeout(memoT.current);
           memoT.current = setTimeout(() => setMeta({ memo: v }), 700);
         }} />
-        <h4>글꼴과 보기</h4>
-        <Seg items={[['serif', '바탕'], ['myeongjo', '명조'], ['sans', '고딕']]} value={prefs.font} onPick={(k) => setPrefs({ font: k })} />
-        <div className="grid2" style={{ marginTop: 8 }}>
+        <h4>보기</h4>
+        <div className="grid2">
           <label style={{ fontSize: 13 }}>글자 크기
             <select value={prefs.size} onChange={(e) => setPrefs({ size: +e.target.value })}>
               {[15, 16, 17, 18, 19, 20, 22, 24].map((n) => <option key={n} value={n}>{n}</option>)}

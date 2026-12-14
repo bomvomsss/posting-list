@@ -154,7 +154,7 @@ export default function App() {
       for (const d of docsRef.current) { const { fresh, ...rec } = d; out.push({ ...rec, html: await B.current.getBody(d.id) }); }
       const day = new Date();
       const stamp = `${day.getFullYear()}${String(day.getMonth() + 1).padStart(2, '0')}${String(day.getDate()).padStart(2, '0')}`;
-      saveFile(`글방-백업-${stamp}.json`, JSON.stringify({ app: 'geulbang', v: 1, at: Date.now(), folders: foldersRef.current, docs: out }), 'application/json');
+      saveFile(`문서-백업-${stamp}.json`, JSON.stringify({ app: 'geulbang', v: 1, at: Date.now(), folders: foldersRef.current, docs: out }), 'application/json');
       toast('백업 파일을 내려받았어요');
     } catch (e) { console.error(e); toast('백업하지 못했어요'); }
   }, [toast]);
@@ -162,7 +162,7 @@ export default function App() {
   const importAll = useCallback(async (file) => {
     let data;
     try { data = JSON.parse(await file.text()); } catch { return toast('백업 파일을 읽지 못했어요'); }
-    if (!data || data.app !== 'geulbang' || !Array.isArray(data.docs)) return toast('글방 백업 파일이 아니에요');
+    if (!data || data.app !== 'geulbang' || !Array.isArray(data.docs)) return toast('문서 백업 파일이 아니에요');
     if (!(await ask({ title: '백업 불러오기', message: `글 ${data.docs.length}편과 폴더 ${(data.folders || []).length}개를 불러옵니다. 같은 글이 이미 있으면 백업 내용으로 바뀝니다.`, ok: '불러오기' }))) return;
     toast('불러오는 중…', 60000);
     try {
