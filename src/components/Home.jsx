@@ -9,6 +9,7 @@ export default function Home({ docs, folders, loaded, notice, actions }) {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState(() => { const s = LS.get('sort', 'upd'); return s === 'len' ? 'upd' : s; }); // 'len'은 없어진 정렬
   const [mode, setMode] = useState(() => LS.get('mode', 'grid'));
+  const [side, setSide] = useState(() => LS.get('side', true));
   const impRef = useRef();
 
   const folderName = (id) => folders.find((f) => f.id === id)?.name || '';
@@ -106,113 +107,116 @@ export default function Home({ docs, folders, loaded, notice, actions }) {
   );
 
   return (
-    <section id="home">
+    <section id="home" className={side ? '' : 'noside'}>
+      <header id="htop">
+        <button className="ib menu-btn" type="button" aria-label="사이드바 열고 닫기" title="사이드바" aria-expanded={side}
+          onClick={() => { setSide(!side); LS.set('side', !side); }}><Icon name="all" /></button>
+        <div className="brand"><Icon name="doc" size={30} />문서</div>
+        <label className="srch">
+          <Icon name="search" />
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="검색" aria-label="제목, 내용 첫머리, 메모 검색" />
+        </label>
+        <button className="ib" type="button" aria-label="백업" title="백업" onClick={(e) => backupMenu(e.currentTarget)}><Icon name="dl" /></button>
+      </header>
+
       <aside id="side">
-        <div className="brand">문서</div>
         <nav className="nav">
           {items.map((i) => <Nv key={i.id} i={i} />)}
           <h3>작품 폴더<button type="button" onClick={actions.createFolder}>+ 새 폴더</button></h3>
           {fItems.length ? fItems.map((i) => <Nv key={i.id} i={i} />)
-            : <span style={{ fontSize: 13, color: 'var(--side-mute)', padding: '4px 10px' }}>작품별로 폴더를 만들어 보세요</span>}
+            : <span style={{ fontSize: 13, color: 'var(--side-mute)', padding: '4px 16px' }}>작품별로 폴더를 만들어 보세요</span>}
           <h3 />
           <Nv i={trash} />
         </nav>
-        <div className="side-foot">
-          <button type="button" onClick={actions.exportAll}>전체 백업 내려받기</button>
-          <button type="button" onClick={() => impRef.current.click()}>백업 불러오기</button>
-          <span>이 브라우저에 저장돼요 · 가끔 백업해 두세요</span>
-        </div>
+        <div className="side-foot"><span>이 브라우저에 저장돼요 · 가끔 백업해 두세요</span></div>
       </aside>
 
       <div id="main">
-        <div className="mhead">
-          <div>
-            <div className="brand mbrand" style={{ display: 'none', fontSize: 22, margin: '0 0 10px' }}>문서</div>
-            <h1>{cur.name}</h1>
-            {v.startsWith('f:') && (
-              <button className="btn" type="button" style={{ minHeight: 36, marginTop: 8, fontSize: 14 }} onClick={(e) => folderMenu(v.slice(2), e.currentTarget)}>
-                폴더 이름 바꾸기·삭제
-              </button>
-            )}
-            <p>{sub}</p>
-          </div>
-          <button className="btn pri" id="newbtn" type="button" onClick={newDoc}><Icon name="plus" />새 글 쓰기</button>
-        </div>
-
-        <div id="chips">
-          {[...items, ...fItems].map((i) => <Chip key={i.id} i={i} />)}
-          <button type="button" onClick={actions.createFolder}>+ 폴더</button>
-          <Chip i={trash} />
-          <button type="button" onClick={(e) => backupMenu(e.currentTarget)}>백업</button>
-        </div>
-
-        {notice && <div className="banner">{notice}</div>}
-
-        <div className="tools">
-          <label className="srch">
-            <Icon name="search" />
-            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="제목, 내용 첫머리, 메모 검색" aria-label="검색" />
-          </label>
-          <select value={sort} onChange={(e) => { setSort(e.target.value); LS.set('sort', e.target.value); }} aria-label="정렬">
-            <option value="upd">최근 수정순</option>
-            <option value="new">최근 만든순</option>
-            <option value="title">제목순</option>
-          </select>
-          <button className="ib" type="button" aria-label="보기 방식 바꾸기" title="목록/카드 보기"
-            onClick={() => { const m = mode === 'grid' ? 'list' : 'grid'; setMode(m); LS.set('mode', m); }}>
-            <Icon name={mode === 'grid' ? 'list' : 'grid'} />
-          </button>
-        </div>
-
-        <div id="grid" className={mode === 'list' ? 'list' : ''}>
-          {loaded && v === 'trash' && list.length > 0 && (
-            <div style={{ gridColumn: '1/-1', marginBottom: 6 }}>
-              <button className="btn" type="button" onClick={emptyTrash}><Icon name="trash" />휴지통 비우기</button>
+        {v !== 'trash' && !q && (
+          <div id="start">
+            <div className="in">
+              <h2>새 문서 시작하기</h2>
+              <div className="tiles">
+                <button type="button" onClick={newDoc}><span className="sheetlet"><Icon name="plus" size={44} /></span>빈 문서</button>
+                <button type="button" onClick={actions.createFolder}><span className="sheetlet"><Icon name="folder" size={36} /></span>새 작품 폴더</button>
+              </div>
             </div>
-          )}
-          {loaded && !list.length && (
-            <>
+          </div>
+        )}
+
+        <div className="in">
+          <div id="chips">
+            {[...items, ...fItems].map((i) => <Chip key={i.id} i={i} />)}
+            <button type="button" onClick={actions.createFolder}>+ 폴더</button>
+            <Chip i={trash} />
+          </div>
+
+          {notice && <div className="banner">{notice}</div>}
+
+          <div className="mhead">
+            <div>
+              <h1>{cur.name}</h1>
+              <p>{sub}</p>
+            </div>
+            <div className="tools">
+              {v.startsWith('f:') && (
+                <button className="ib" type="button" aria-label="폴더 이름 바꾸기·삭제" title="폴더 이름 바꾸기·삭제" onClick={(e) => folderMenu(v.slice(2), e.currentTarget)}><Icon name="edit" /></button>
+              )}
+              {loaded && v === 'trash' && list.length > 0 && (
+                <button className="btn" type="button" onClick={emptyTrash}><Icon name="trash" />휴지통 비우기</button>
+              )}
+              <select value={sort} onChange={(e) => { setSort(e.target.value); LS.set('sort', e.target.value); }} aria-label="정렬">
+                <option value="upd">최근 수정순</option>
+                <option value="new">최근 만든순</option>
+                <option value="title">제목순</option>
+              </select>
+              <button className="ib" type="button" aria-label="보기 방식 바꾸기" title={mode === 'grid' ? '목록으로 보기' : '카드로 보기'}
+                onClick={() => { const m = mode === 'grid' ? 'list' : 'grid'; setMode(m); LS.set('mode', m); }}>
+                <Icon name={mode === 'grid' ? 'list' : 'grid'} />
+              </button>
+            </div>
+          </div>
+
+          <div id="grid" className={mode === 'list' ? 'list' : ''}>
+            {loaded && !list.length && (
               <div className="empty">
                 <b>{q ? '찾는 글이 없어요' : v === 'trash' ? '휴지통이 비어 있어요' : '아직 글이 없어요'}</b>
-                {q ? '다른 낱말로 찾아보세요.' : v === 'trash' ? '' : '새 글 쓰기로 첫 원고를 시작하세요.'}
+                {q ? '다른 낱말로 찾아보세요.' : v === 'trash' ? '' : '새 문서를 만들어 첫 원고를 시작하세요.'}
               </div>
-              {v !== 'trash' && !q && (
-                <div style={{ gridColumn: '1/-1', textAlign: 'center' }}>
-                  <button className="btn pri" type="button" onClick={newDoc}><Icon name="edit" />새 글 쓰기</button>
+            )}
+            {loaded && list.map((d) => {
+              const fn = folderName(d.folder);
+              return (
+                <div key={d.id} className="card" tabIndex={0} role="link" aria-label={d.title || '제목 없음'}
+                  onClick={(e) => { if (e.target.closest('button')) return; d.trashed ? docMenu(d, e.currentTarget.querySelector('.more')) : open(d); }}
+                  onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && e.currentTarget.click()}>
+                  <div className="thumb" aria-hidden="true"><p>{d.excerpt}</p></div>
+                  <div className="info">
+                    <h2 className={d.title ? '' : 'untitled'}><Icon name="doc" size={18} /><span>{d.title || '제목 없음'}</span></h2>
+                    <div className="meta">
+                      <span className={'badge s-' + (d.status || 'draft')}>{STATUS[d.status] || '초안'}</span>
+                      {fn && <span className="fchip"><Icon name="folder" size={14} />{fn}</span>}
+                      <span>{fmt(d.chars)}자</span>
+                      <span>{when(d.updated)}</span>
+                    </div>
+                  </div>
+                  <div className="cact">
+                    {v !== 'trash' && (
+                      <button className={'ib star' + (d.pinned ? ' on' : '')} type="button" aria-label="즐겨찾기" aria-pressed={!!d.pinned} title="즐겨찾기"
+                        onClick={() => actions.updateDoc(d.id, { pinned: !d.pinned }).catch(() => {})}>
+                        <Icon name="star" />
+                      </button>
+                    )}
+                    <button className="ib more" type="button" aria-label="더 보기" onClick={(e) => docMenu(d, e.currentTarget)}><Icon name="more" /></button>
+                  </div>
                 </div>
-              )}
-            </>
-          )}
-          {loaded && list.map((d) => {
-            const fn = folderName(d.folder);
-            return (
-              <div key={d.id} className="card" tabIndex={0} role="link"
-                onClick={(e) => { if (e.target.closest('button')) return; d.trashed ? docMenu(d, e.currentTarget.querySelector('.more')) : open(d); }}
-                onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && e.currentTarget.click()}>
-                <h2 className={d.title ? '' : 'untitled'}>{d.title || '제목 없음'}</h2>
-                <p className="ex">{d.excerpt}</p>
-                <div className="meta">
-                  <span className={'badge s-' + (d.status || 'draft')}>{STATUS[d.status] || '초안'}</span>
-                  {fn && <span className="fchip"><Icon name="folder" size={14} />{fn}</span>}
-                  <span>{fmt(d.chars)}자</span>
-                  <span>{when(d.updated)}</span>
-                </div>
-                <div className="cact">
-                  {v !== 'trash' && (
-                    <button className={'ib star' + (d.pinned ? ' on' : '')} type="button" aria-label="즐겨찾기" title="즐겨찾기"
-                      onClick={() => actions.updateDoc(d.id, { pinned: !d.pinned }).catch(() => {})}>
-                      <Icon name="star" />
-                    </button>
-                  )}
-                  <button className="ib more" type="button" aria-label="더 보기" onClick={(e) => docMenu(d, e.currentTarget)}><Icon name="more" /></button>
-                </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       </div>
 
-      <button id="fab" type="button" aria-label="새 글 쓰기" onClick={newDoc}><Icon name="plus" size={26} /></button>
+      <button id="fab" type="button" aria-label="새 문서" onClick={newDoc}><Icon name="plus" size={26} /></button>
       <input ref={impRef} type="file" accept="application/json,.json" hidden
         onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) actions.importAll(f); }} />
     </section>

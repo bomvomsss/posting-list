@@ -221,6 +221,7 @@ export default function App() {
         saveBody={saveBody}
         updateDoc={updateDoc}
         createFolder={createFolder}
+        newDoc={newDoc}
         dupDoc={dupDoc}
         failSave={failSave}
       />

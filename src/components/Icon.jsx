@@ -31,6 +31,13 @@ const IC = {
  flag:'<path d="M5 21V4h11l-2 4 2 4H5"/>',
  back:'<path d="M15 18l-6-6 6-6"/>',
  focus:'<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/>',
+ doc:'<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 12h7M9 15h7M9 18h4"/>',
+ print:'<path d="M7 8V4h10v4M7 17H4V9h16v8h-3"/><path d="M7 14h10v6H7z"/>',
+ gear:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+ lh:'<path d="M11 6h9M11 12h9M11 18h9M5 5v14M2.5 7.5 5 5l2.5 2.5M2.5 16.5 5 19l2.5-2.5"/>',
+ down:'<path d="m7 10 5 5 5-5"/>',
+ minus:'<path d="M5 12h14"/>',
+ check:'<path d="m5 12 5 5 9-10"/>',
  plus:'<path d="M12 5v14M5 12h14"/>',
  search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'
 };

@@ -12,7 +12,9 @@ export function UIProvider({ children }) {
   const tRef = useRef();
 
   const ask = useCallback((opts) => new Promise((resolve) => setDlg({ ...opts, resolve })), []);
-  const menu = useCallback((anchor, items) => setPop({ rect: anchor.getBoundingClientRect(), items }), []);
+  // 같은 버튼을 다시 누르면 닫힘. opts.left: 버튼 왼쪽에 맞춤, opts.key: 열린 메뉴 구분용
+  const menu = useCallback((anchor, items, opts = {}) =>
+    setPop((o) => (o?.anchor === anchor ? null : { anchor, rect: anchor.getBoundingClientRect(), items, left: opts.left, id: opts.key })), []);
   const toast = useCallback((msg, ms = 2400) => {
     setToastMsg(msg);
     clearTimeout(tRef.current);
@@ -20,7 +22,7 @@ export function UIProvider({ children }) {
   }, []);
 
   return (
-    <UICtx.Provider value={{ ask, menu, toast }}>
+    <UICtx.Provider value={{ ask, menu, popKey: pop?.id, toast }}>
       {children}
       {dlg && <Dialog key={dlg.title} {...dlg} onDone={(v) => { setDlg(null); dlg.resolve(v); }} />}
       {pop && <PopMenu {...pop} onClose={() => setPop(null)} />}
@@ -67,26 +69,38 @@ function Dialog({ title, message, input, options, label, value, placeholder, ok,
   );
 }
 
-function PopMenu({ rect, items, onClose }) {
+function PopMenu({ anchor, rect, items, left, onClose }) {
   const ref = useRef();
   const [pos, setPos] = useState({ left: -999, top: -999 });
   useLayoutEffect(() => {
     const w = ref.current.offsetWidth, h = ref.current.offsetHeight;
     setPos({
-      left: Math.max(8, Math.min(rect.right - w, innerWidth - w - 8)),
+      left: Math.max(8, Math.min(left ? rect.left : rect.right - w, innerWidth - w - 8)),
       top: rect.bottom + h + 8 > innerHeight ? Math.max(8, rect.top - h - 4) : rect.bottom + 4,
     });
-  }, [rect]);
+  }, [rect, left]);
   useEffect(() => {
-    const out = (e) => !ref.current?.contains(e.target) && onClose();
+    const out = (e) => !ref.current?.contains(e.target) && !anchor.contains(e.target) && onClose();
+    const key = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        if (ref.current.contains(document.activeElement)) anchor.focus();
+        onClose();
+      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      const bs = [...ref.current.querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+      bs[e.key === 'ArrowDown' ? (i + 1) % bs.length : (i <= 0 ? bs.length : i) - 1].focus();
+    };
+    document.addEventListener('keydown', key, true);
     const t = setTimeout(() => document.addEventListener('pointerdown', out), 0);
-    return () => { clearTimeout(t); document.removeEventListener('pointerdown', out); };
-  }, [onClose]);
+    return () => { clearTimeout(t); document.removeEventListener('pointerdown', out); document.removeEventListener('keydown', key, true); };
+  }, [anchor, onClose]);
   return (
-    <div className="pop" ref={ref} style={pos}>
-      {items.map((it) => (
-        <button key={it.t} type="button" className={it.danger ? 'd' : ''} onClick={() => { onClose(); it.fn(); }}>
-          <Icon name={it.ic} />{it.t}
+    <div className="pop" role="menu" ref={ref} style={pos} onMouseDown={(e) => e.preventDefault()}>
+      {items.map((it, i) => it === '|' ? <hr key={i} /> : (
+        <button key={it.t} type="button" role="menuitem" className={it.danger ? 'd' : ''} onClick={() => { onClose(); it.fn(); }}>
+          <Icon name={'on' in it ? (it.on ? 'check' : '') : it.ic} /><span>{it.t}</span>{it.k && <kbd>{it.k}</kbd>}
         </button>
       ))}
     </div>

@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from './Icon.jsx';
 import { useUI } from './UI.jsx';
 import { LS, STATUS, cleanHTML, countText, esc, fmt, hydrate, parseEmbed, resizeImg, sanitize, saveFile, toDataURL } from '../lib/util.js';
 
-const DEFAULT_PREFS = { size: 18, lh: 1.9, indent: false };
+const DEFAULT_PREFS = { size: 18, lh: 1.9, indent: false, outline: true };
+const SIZES = [15, 16, 17, 18, 19, 20, 22, 24];
+const LINES = [1.5, 1.7, 1.9, 2.1, 2.4];
 const STATE_CMDS = ['bold', 'italic', 'underline', 'strikeThrough', 'insertUnorderedList', 'insertOrderedList', 'justifyCenter', 'justifyRight'];
 const MAX_VIDEO = 25e6;
 
@@ -12,8 +14,8 @@ const figHTML = (kind, src, alt = '') =>
     ? `<figure class="img" data-size="l"><img src="${esc(src)}" alt="${esc(alt)}"></figure><p><br></p>`
     : `<figure class="vid" data-size="l"><video src="${esc(src)}" controls playsinline preload="metadata"></video></figure><p><br></p>`;
 
-export default function Editor({ doc, folders, apiRef, loadBody, saveBody, updateDoc, createFolder, dupDoc, failSave }) {
-  const { ask, toast } = useUI();
+export default function Editor({ doc, folders, apiRef, loadBody, saveBody, updateDoc, createFolder, newDoc, dupDoc, failSave }) {
+  const { ask, menu, popKey, toast } = useUI();
   const edRef = useRef(), titleRef = useRef(), paperRef = useRef(), imgRef = useRef(), vidRef = useRef();
   const docRef = useRef(doc);
   docRef.current = doc;
@@ -24,6 +26,7 @@ export default function Editor({ doc, folders, apiRef, loadBody, saveBody, updat
   const [loading, setLoading] = useState(!doc.fresh);
   const [saved, setSaved] = useState({ text: '', err: false });
   const [counts, setCounts] = useState({ all: doc.chars || 0, ns: doc.nospace || 0, ms: 0, words: 0, paras: 0, text: '' });
+  const [heads, setHeads] = useState([]); // 문서 개요 (제목 1·2)
   const [selCount, setSelCount] = useState(0);
   const [active, setActive] = useState({});
   const [mbar, setMbar] = useState(null);
@@ -32,6 +35,14 @@ export default function Editor({ doc, folders, apiRef, loadBody, saveBody, updat
   const [focus, setFocus] = useState(false);
   const [prefs, setPrefsState] = useState(() => ({ ...DEFAULT_PREFS, ...LS.get('prefs', {}) }));
   const setPrefs = (p) => setPrefsState((o) => { const n = { ...o, ...p }; LS.set('prefs', n); return n; });
+
+  // 글자수와 개요를 다시 계산
+  const refresh = useCallback(() => {
+    const ed = edRef.current;
+    if (!ed) return;
+    setCounts(countText(ed));
+    setHeads([...ed.querySelectorAll('h1,h2')].map((n, i) => ({ i, level: +n.tagName[1], text: n.textContent.trim() })).filter((x) => x.text));
+  }, []);
 
   /* ---------- 본문 불러오기 ---------- */
   useEffect(() => {
@@ -51,19 +62,19 @@ export default function Editor({ doc, folders, apiRef, loadBody, saveBody, updat
       hydrate(ed);
       setLoading(false);
       setSaved({ text: doc.fresh ? '' : '저장됨', err: false });
-      setCounts(countText(ed));
-      if (doc.fresh) titleRef.current.focus();
+      refresh();
+      if (doc.fresh) ed.focus();
     })();
     return () => { alive = false; };
     // 문서가 바뀌면 컴포넌트가 새로 만들어지므로(key) 처음 한 번만 실행
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useLayoutEffect(() => {
-    const t = titleRef.current;
-    t.style.height = 'auto';
-    t.style.height = t.scrollHeight + 'px';
-  }, [title]);
+  useEffect(() => {
+    const old = document.title;
+    return () => { document.title = old; };
+  }, []);
+  useEffect(() => { document.title = (title.trim() || '제목 없는 문서') + ' - 문서'; }, [title]);
 
   useEffect(() => {
     document.body.classList.toggle('focus', focus);
@@ -116,8 +127,8 @@ export default function Editor({ doc, folders, apiRef, loadBody, saveBody, updat
   const changed = useCallback(() => {
     markDirty();
     clearTimeout(countT.current);
-    countT.current = setTimeout(() => edRef.current && setCounts(countText(edRef.current)), 250);
-  }, [markDirty]);
+    countT.current = setTimeout(refresh, 250);
+  }, [markDirty, refresh]);
 
   // 다른 화면으로 넘어가기 전에 App이 부름
   useEffect(() => {
@@ -246,19 +257,41 @@ export default function Editor({ doc, folders, apiRef, loadBody, saveBody, updat
     changed();
   };
 
+  const pickImg = () => { keepRange(); imgRef.current.click(); };
+  const pickVid = () => { keepRange(); vidRef.current.click(); };
+  const addHr = () => insertHTML('<hr><p><br></p>');
+  const clearFmt = () => { cmd('removeFormat'); block('p'); };
+  const setBlock = (tag) => { if (!active[tag]) block(tag); };
+  const stepSize = (n) => {
+    const i = SIZES.indexOf(prefs.size);
+    setPrefs({ size: SIZES[Math.max(0, Math.min(SIZES.length - 1, (i < 0 ? 3 : i) + n))] });
+  };
+  const toggleFocus = () => {
+    setFocus(!focus);
+    toast(!focus ? '집중 모드: 위쪽에 마우스를 올리면 메뉴가 보여요 (Esc로 끄기)' : '집중 모드를 껐어요');
+  };
+  const styleName = active.h1 ? '제목 1' : active.h2 ? '제목 2' : active.blockquote ? '인용' : '일반 텍스트';
+  const styleItems = () => [
+    { t: '일반 텍스트', k: 'Ctrl+Alt+0', on: styleName === '일반 텍스트', fn: () => setBlock('p') },
+    { t: '제목 1', k: 'Ctrl+Alt+1', on: !!active.h1, fn: () => setBlock('h1') },
+    { t: '제목 2', k: 'Ctrl+Alt+2', on: !!active.h2, fn: () => setBlock('h2') },
+    { t: '인용', on: !!active.blockquote, fn: () => block('blockquote') },
+  ];
+  const lhItems = () => LINES.map((n) => ({ t: `줄 간격 ${n}`, on: prefs.lh === n, fn: () => setPrefs({ lh: n }) }));
+
+  // [키, 설명, 실행, 아이콘, 글자, 추가 클래스]
   const TB = [
-    ['undo', '실행 취소', () => cmd('undo'), 'undo'], ['redo', '다시 실행', () => cmd('redo'), 'redo'], '|',
-    ['h1', '큰 제목', () => block('h1'), null, 'H1'], ['h2', '소제목', () => block('h2'), null, 'H2'], ['p', '본문', () => block('p'), null, '본'], '|',
-    ['bold', '굵게', () => cmd('bold'), null, 'B'], ['italic', '기울임', () => cmd('italic'), null, 'I', 't-i'],
-    ['underline', '밑줄', () => cmd('underline'), null, 'U', 't-u'], ['strikeThrough', '취소선', () => cmd('strikeThrough'), null, 'S', 't-s'], '|',
-    ['blockquote', '인용', () => block('blockquote'), 'quote'], ['insertUnorderedList', '글머리 목록', () => cmd('insertUnorderedList'), 'ul'],
-    ['insertOrderedList', '번호 목록', () => cmd('insertOrderedList'), 'ol'],
+    ['undo', '실행 취소 (Ctrl+Z)', () => cmd('undo'), 'undo'], ['redo', '다시 실행 (Ctrl+Y)', () => cmd('redo'), 'redo'],
+    ['print', '인쇄 (Ctrl+P)', () => window.print(), 'print'], '|', 'style', '|', 'size', '|',
+    ['bold', '굵게 (Ctrl+B)', () => cmd('bold'), null, 'B'], ['italic', '기울임 (Ctrl+I)', () => cmd('italic'), null, 'I', 't-i'],
+    ['underline', '밑줄 (Ctrl+U)', () => cmd('underline'), null, 'U', 't-u'], ['strikeThrough', '취소선', () => cmd('strikeThrough'), null, 'S', 't-s'], '|',
+    ['link', '링크 (Ctrl+K)', linkDlg, 'link'], ['img', '이미지', pickImg, 'img'], ['vid', '영상 파일', pickVid, 'vid'],
+    ['emb', '유튜브·웹 임베드', () => embedDlg(), 'emb'], ['hr', '장면 전환(＊＊＊)', addHr, 'hr'], '|',
     ['justifyLeft', '왼쪽 정렬', () => cmd('justifyLeft'), 'al'], ['justifyCenter', '가운데 정렬', () => cmd('justifyCenter'), 'ac'],
-    ['justifyRight', '오른쪽 정렬', () => cmd('justifyRight'), 'ar'], '|',
-    ['hr', '장면 전환(＊＊＊)', () => insertHTML('<hr><p><br></p>'), 'hr'], ['link', '링크', linkDlg, 'link'],
-    ['img', '이미지', () => { keepRange(); imgRef.current.click(); }, 'img'], ['vid', '영상 파일', () => { keepRange(); vidRef.current.click(); }, 'vid'],
-    ['emb', '유튜브·웹 임베드', embedDlg, 'emb'], '|',
-    ['clear', '서식 지우기', () => { cmd('removeFormat'); block('p'); }, 'clear'],
+    ['justifyRight', '오른쪽 정렬', () => cmd('justifyRight'), 'ar'],
+    ['lh', '줄 간격 (문서 전체)', (e) => menu(e.currentTarget, lhItems(), { left: true }), 'lh'], '|',
+    ['insertUnorderedList', '글머리 목록', () => cmd('insertUnorderedList'), 'ul'], ['insertOrderedList', '번호 목록', () => cmd('insertOrderedList'), 'ol'], '|',
+    ['clear', '서식 지우기', clearFmt, 'clear'],
   ];
 
   /* ---------- 그림·영상 선택 막대 ---------- */
@@ -294,6 +327,10 @@ export default function Editor({ doc, folders, apiRef, loadBody, saveBody, updat
       const m = e.metaKey || e.ctrlKey;
       if (m && e.key.toLowerCase() === 's') { e.preventDefault(); dirty.current = true; saveNow(); }
       if (m && e.key.toLowerCase() === 'k' && inEd(getSelection().anchorNode)) { e.preventDefault(); linkDlg(); }
+      if (m && e.altKey && inEd(getSelection().anchorNode) && ['Digit0', 'Digit1', 'Digit2'].includes(e.code)) {
+        e.preventDefault();
+        setBlock({ Digit0: 'p', Digit1: 'h1', Digit2: 'h2' }[e.code]);
+      }
       if (e.key === 'Escape' && document.body.classList.contains('focus') && !document.querySelector('.dlg')) setFocus(false);
       if (selFig.current && (e.key === 'Delete' || e.key === 'Backspace') && !e.target.closest?.('input,textarea,.dlg')) {
         const s = getSelection();
@@ -316,24 +353,118 @@ export default function Editor({ doc, folders, apiRef, loadBody, saveBody, updat
   const folderName = folders.find((f) => f.id === doc.folder)?.name;
   const edStyle = { '--wsz': prefs.size + 'px', '--wlh': prefs.lh };
 
+  const moveFolder = async () => {
+    let r = await ask({ title: '폴더 옮기기', label: '옮길 폴더', options: [['', '미분류'], ...folders.map((f) => [f.id, f.name]), ['__new', '+ 새 폴더 만들기']], value: folderName ? doc.folder : '', ok: '옮기기' });
+    if (r == null) return;
+    if (r === '__new') { const f = await createFolder(); if (!f) return; r = f.id; }
+    setMeta({ folder: r });
+  };
+  const onCopy = async () => { try { await navigator.clipboard.writeText(countText(edRef.current).text.trim()); toast('본문을 복사했어요'); } catch { toast('복사하지 못했어요'); } };
+  const fileName = () => titleVal.current.trim() || '제목 없음';
+  const onTxt = () => {
+    const t = titleVal.current.trim();
+    saveFile(fileName() + '.txt', (t ? t + '\n\n' : '') + countText(edRef.current).text.replace(/\n{3,}/g, '\n\n').trim() + '\n', 'text/plain');
+  };
+  const onHtml = () => saveFile(fileName() + '.html',
+    `<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><title>${esc(titleVal.current)}</title><style>body{max-width:720px;margin:40px auto;padding:0 20px;font:18px/1.9 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}img,video{max-width:100%}hr{border:0;text-align:center}hr::after{content:"* * *"}</style><h1>${esc(titleVal.current)}</h1>${cleanHTML(edRef.current).replace(/<figure class="emb"[^>]*data-url="([^"]*)"[^>]*><\/figure>/g, '<p><a href="$1">$1</a></p>')}</html>`,
+    'text/html');
+  const onDup = async () => { await saveNow(); dupDoc(doc.id); };
+  const onTrash = async () => { setSheet(false); await saveNow(); await setMeta({ trashed: true, trashedAt: Date.now() }); location.hash = 'home'; toast('휴지통으로 옮겼어요'); };
+
+  const MENUS = {
+    파일: () => [
+      { t: '새 문서', ic: 'doc', fn: () => newDoc(folderName ? 'f:' + doc.folder : 'all') },
+      { t: '사본 만들기', ic: 'dup', fn: onDup }, '|',
+      { t: '이름 바꾸기', ic: 'edit', fn: () => titleRef.current.select() },
+      { t: '폴더 옮기기', ic: 'move', fn: moveFolder }, '|',
+      { t: '본문 텍스트 복사', ic: 'copy', fn: onCopy },
+      { t: '텍스트(.txt)로 내려받기', ic: 'dl', fn: onTxt },
+      { t: '웹 문서(.html)로 내려받기', ic: 'dl', fn: onHtml },
+      { t: '인쇄', ic: 'print', k: 'Ctrl+P', fn: () => setTimeout(() => window.print(), 50) }, '|',
+      { t: '문서 설정', ic: 'gear', fn: () => setSheet(true) },
+      { t: '휴지통으로', ic: 'trash', danger: true, fn: onTrash },
+    ],
+    편집: () => [
+      { t: '실행 취소', ic: 'undo', k: 'Ctrl+Z', fn: () => cmd('undo') },
+      { t: '다시 실행', ic: 'redo', k: 'Ctrl+Y', fn: () => cmd('redo') }, '|',
+      { t: '전체 선택', ic: 'all', k: 'Ctrl+A', fn: () => { restoreRange(); document.execCommand('selectAll'); } },
+    ],
+    보기: () => [
+      { t: '문서 개요', on: prefs.outline, fn: () => setPrefs({ outline: !prefs.outline }) },
+      { t: '문단 첫 줄 들여쓰기', on: prefs.indent, fn: () => setPrefs({ indent: !prefs.indent }) }, '|',
+      { t: '집중 모드', on: focus, fn: toggleFocus },
+    ],
+    삽입: () => [
+      { t: '이미지', ic: 'img', fn: pickImg }, { t: '영상 파일', ic: 'vid', fn: pickVid },
+      { t: '유튜브·웹 임베드', ic: 'emb', fn: () => embedDlg() }, { t: '링크', ic: 'link', k: 'Ctrl+K', fn: linkDlg }, '|',
+      { t: '장면 전환(＊＊＊)', ic: 'hr', fn: addHr },
+    ],
+    서식: () => [
+      ...styleItems(), '|',
+      { t: '굵게', k: 'Ctrl+B', on: !!active.bold, fn: () => cmd('bold') }, { t: '기울임', k: 'Ctrl+I', on: !!active.italic, fn: () => cmd('italic') },
+      { t: '밑줄', k: 'Ctrl+U', on: !!active.underline, fn: () => cmd('underline') }, { t: '취소선', on: !!active.strikeThrough, fn: () => cmd('strikeThrough') }, '|',
+      { t: '서식 지우기', ic: 'clear', fn: clearFmt },
+    ],
+    도구: () => [
+      { t: '글자수 보기', ic: 'all', fn: () => setSheet(true) },
+      { t: '목표 글자수 정하기', ic: 'flag', fn: setGoal },
+    ],
+  };
+  const openMenu = (name, el) => menu(el, MENUS[name](), { left: true, key: 'mb-' + name });
+
   return (
     <section id="editor">
       <header id="etop">
         <div className="ebar">
-          <button className="ib" type="button" aria-label="목록으로" title="목록으로" onClick={() => { location.hash = 'home'; }}>
-            <Icon name="back" />
+          <button className="ib home-btn" type="button" aria-label="문서 홈" title="문서 홈" onClick={() => { location.hash = 'home'; }}>
+            <Icon name="doc" size={32} />
           </button>
-          <span className="crumb">{title || '제목 없음'}</span>
-          <span id="saved" className={saved.err ? 'err' : ''}>{loading ? '불러오는 중…' : saved.text}</span>
-          <button className="ib" type="button" aria-label="집중 모드" title="집중 모드"
-            onClick={() => { setFocus(!focus); toast(!focus ? '집중 모드: 위쪽에 마우스를 올리면 메뉴가 보여요 (Esc로 끄기)' : '집중 모드를 껐어요'); }}>
-            <Icon name="focus" />
-          </button>
-          <button className="ib" type="button" aria-label="문서 설정" title="문서 설정" onClick={() => setSheet(true)}><Icon name="more" /></button>
+          <div className="etitle">
+            <div className="trow">
+              <span className="tgrow" data-v={title || '제목 없는 문서'}>
+                <input id="title" type="text" size={1} ref={titleRef} placeholder="제목 없는 문서" aria-label="제목" value={title} maxLength={200} autoComplete="off"
+                  onChange={(e) => { setTitle(e.target.value); titleVal.current = e.target.value; markDirty(); }}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                    e.preventDefault();
+                    edRef.current.focus();
+                    const r = document.createRange();
+                    r.selectNodeContents(edRef.current.firstElementChild || edRef.current);
+                    r.collapse(true);
+                    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+                  }} />
+              </span>
+              <button className={'ib sm star' + (doc.pinned ? ' on' : '')} type="button" aria-label="즐겨찾기" aria-pressed={!!doc.pinned} title="즐겨찾기"
+                onClick={() => setMeta({ pinned: !doc.pinned })}><Icon name="star" /></button>
+              <button className="ib sm" type="button" aria-label="폴더 옮기기" title={'폴더: ' + (folderName || '미분류')} onClick={moveFolder}><Icon name="move" /></button>
+              <span id="saved" role="status" className={saved.err ? 'err' : ''}>{loading ? '불러오는 중…' : saved.text}</span>
+            </div>
+            <div id="mb" role="menubar" aria-label="메뉴" onMouseDown={(e) => e.preventDefault()}>
+              {Object.keys(MENUS).map((m) => (
+                <button key={m} type="button" role="menuitem" aria-haspopup="menu" aria-expanded={popKey === 'mb-' + m} className={popKey === 'mb-' + m ? 'on' : ''}
+                  onClick={(e) => openMenu(m, e.currentTarget)}
+                  onMouseEnter={(e) => popKey?.startsWith('mb-') && popKey !== 'mb-' + m && openMenu(m, e.currentTarget)}>{m}</button>
+              ))}
+            </div>
+          </div>
+          <span className={'badge s-' + (doc.status || 'draft')}>{STATUS[doc.status] || '초안'}</span>
+          <button className="ib" type="button" aria-label="집중 모드" title="집중 모드" onClick={toggleFocus}><Icon name="focus" /></button>
+          <button className="ib" type="button" aria-label="문서 설정" title="문서 설정" onClick={() => setSheet(true)}><Icon name="gear" /></button>
         </div>
         <div id="tb" role="toolbar" aria-label="서식" onMouseDown={(e) => e.target.closest('button') && e.preventDefault()}>
           {TB.map((t, i) =>
-            t === '|' ? <span key={i} className="sep" /> : (
+            t === '|' ? <span key={i} className="sep" />
+            : t === 'style' ? (
+              <button key={t} className="pick" type="button" title="문단 스타일" aria-haspopup="menu" onClick={(e) => menu(e.currentTarget, styleItems(), { left: true })}>
+                <span>{styleName}</span><Icon name="down" size={16} />
+              </button>
+            ) : t === 'size' ? (
+              <span key={t} className="stepper" title="글자 크기 (문서 전체)">
+                <button className="ib" type="button" aria-label="글자 작게" onClick={() => stepSize(-1)}><Icon name="minus" /></button>
+                <output aria-label="글자 크기">{prefs.size}</output>
+                <button className="ib" type="button" aria-label="글자 크게" onClick={() => stepSize(1)}><Icon name="plus" /></button>
+              </span>
+            ) : (
               <button key={t[0]} className={`ib ${t[5] || ''} ${active[t[0]] ? 'on' : ''}`} type="button" title={t[1]} aria-label={t[1]} onClick={t[2]}>
                 {t[3] ? <Icon name={t[3]} /> : t[4]}
               </button>
@@ -341,24 +472,18 @@ export default function Editor({ doc, folders, apiRef, loadBody, saveBody, updat
         </div>
       </header>
 
+      <div id="work" className={prefs.outline ? 'ol' : ''}>
+        {prefs.outline && (
+          <nav id="outline" aria-label="문서 개요">
+            <div className="hd"><h2>문서 개요</h2>
+              <button className="ib sm" type="button" aria-label="개요 닫기" title="개요 닫기" onClick={() => setPrefs({ outline: false })}><Icon name="x" /></button></div>
+            {heads.length ? heads.map((h) => (
+              <button key={h.i} type="button" className={'l' + h.level} onClick={() => edRef.current.querySelectorAll('h1,h2')[h.i]?.scrollIntoView({ behavior: 'smooth' })}>{h.text}</button>
+            )) : <p>본문에 제목 1, 제목 2를 넣으면 여기에 표시돼요.</p>}
+          </nav>
+        )}
       <div id="paperwrap">
         <article id="paper" ref={paperRef}>
-          <textarea id="title" ref={titleRef} rows={1} placeholder="제목 없음" aria-label="제목" value={title}
-            onChange={(e) => { setTitle(e.target.value); titleVal.current = e.target.value; markDirty(); }}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter') return;
-              e.preventDefault();
-              const r = document.createRange();
-              r.selectNodeContents(edRef.current);
-              r.collapse(true);
-              edRef.current.focus();
-              const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-            }} />
-          <div id="dmeta">
-            <span className={'badge s-' + (doc.status || 'draft')}>{STATUS[doc.status] || '초안'}</span>
-            <span>{folderName || '미분류'}</span>
-            <span>{doc.created ? new Date(doc.created).toLocaleDateString('ko-KR') : ''} 시작</span>
-          </div>
           <div id="ed" ref={edRef} className={prefs.indent ? 'indent' : ''} style={edStyle}
             contentEditable={!loading} suppressContentEditableWarning spellCheck={false} aria-label="본문"
             onInput={changed}
@@ -423,6 +548,7 @@ export default function Editor({ doc, folders, apiRef, loadBody, saveBody, updat
           )}
         </article>
       </div>
+      </div>
 
       <footer id="sbar">
         <div className="in">
@@ -440,13 +566,7 @@ export default function Editor({ doc, folders, apiRef, loadBody, saveBody, updat
       {sheet && (
         <Sheet doc={doc} folders={folders} counts={counts} prefs={prefs} setPrefs={setPrefs} onClose={() => setSheet(false)}
           setMeta={setMeta} createFolder={createFolder}
-          onCopy={async () => { try { await navigator.clipboard.writeText(counts.text.trim()); toast('본문을 복사했어요'); } catch { toast('복사하지 못했어요'); } }}
-          onTxt={() => saveFile((doc.title || '제목 없음') + '.txt', (doc.title ? doc.title + '\n\n' : '') + counts.text.replace(/\n{3,}/g, '\n\n').trim() + '\n', 'text/plain')}
-          onHtml={() => saveFile((doc.title || '제목 없음') + '.html',
-            `<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><title>${esc(doc.title)}</title><style>body{max-width:720px;margin:40px auto;padding:0 20px;font:18px/1.9 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}img,video{max-width:100%}hr{border:0;text-align:center}hr::after{content:"* * *"}</style><h1>${esc(doc.title)}</h1>${cleanHTML(edRef.current).replace(/<figure class="emb"[^>]*data-url="([^"]*)"[^>]*><\/figure>/g, '<p><a href="$1">$1</a></p>')}</html>`,
-            'text/html')}
-          onDup={async () => { await saveNow(); dupDoc(doc.id); }}
-          onTrash={async () => { setSheet(false); await saveNow(); await setMeta({ trashed: true, trashedAt: Date.now() }); location.hash = 'home'; toast('휴지통으로 옮겼어요'); }}
+          onCopy={onCopy} onTxt={onTxt} onHtml={onHtml} onDup={onDup} onTrash={onTrash}
         />
       )}
 
@@ -499,12 +619,12 @@ function Sheet({ doc, folders, counts, prefs, setPrefs, onClose, setMeta, create
         <div className="grid2">
           <label style={{ fontSize: 13 }}>글자 크기
             <select value={prefs.size} onChange={(e) => setPrefs({ size: +e.target.value })}>
-              {[15, 16, 17, 18, 19, 20, 22, 24].map((n) => <option key={n} value={n}>{n}</option>)}
+              {SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>
           <label style={{ fontSize: 13 }}>줄 간격
             <select value={prefs.lh} onChange={(e) => setPrefs({ lh: +e.target.value })}>
-              {[1.5, 1.7, 1.9, 2.1, 2.4].map((n) => <option key={n} value={n}>{n}</option>)}
+              {LINES.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>
         </div>
