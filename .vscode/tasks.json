@@ -2,12 +2,22 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "글방 실행 (npm run dev)",
+      "label": "글방 개발 서버 (npm run dev)",
       "type": "npm",
       "script": "dev",
       "isBackground": true,
-      "problemMatcher": [],
+      "problemMatcher": {
+        "owner": "vite",
+        "pattern": { "regexp": "^x^" },
+        "background": { "activesBegin": ".", "beginsPattern": "VITE", "endsPattern": "Local:" }
+      },
       "group": { "kind": "build", "isDefault": true }
+    },
+    {
+      "label": "배포용 빌드 (npm run build)",
+      "type": "npm",
+      "script": "build",
+      "problemMatcher": []
     }
   ]
 }

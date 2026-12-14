@@ -1,6 +1,6 @@
 # 글방
 
-소설 등 창작 글을 쓰기 위한 문서 에디터입니다. 빌드 과정 없이 HTML 하나로 돌아가는 웹앱이고, 휴대폰 홈 화면에 앱으로 설치(PWA)할 수 있습니다.
+소설 등 창작 글을 쓰기 위한 문서 에디터입니다. React + Vite로 만든 웹앱이고, 휴대폰 홈 화면에 앱으로 설치(PWA)할 수 있습니다.
 
 ## 기능
 
@@ -10,45 +10,60 @@
 - **글자수**: 공백 포함·제외, 원고지(200자) 매수, 어절·문단 수, 선택 영역 글자수, 목표 글자수 진행률
 - **저장**: 브라우저의 IndexedDB에 자동 저장, 전체 백업(JSON) 내려받기·불러오기, 문서별 .txt/.html 내보내기
 
-## VS Code로 열기
+## 준비물
+
+- [Node.js](https://nodejs.org/) 20.19 이상 (22 LTS 권장)
+- [VS Code](https://code.visualstudio.com/)
+
+## VS Code로 열고 실행하기
 
 ```bash
 git clone https://github.com/bomvomsss/posting-list.git
 cd posting-list
+npm install
 code .
 ```
 
-VS Code에서 열면 오른쪽 아래에 추천 확장(Live Server)을 설치하라는 알림이 뜹니다.
-
-## 실행하기
-
-둘 중 편한 방법을 쓰세요.
-
-1. **Live Server**: `index.html`을 열고 오른쪽 아래 상태 표시줄의 **Go Live**를 누릅니다. (http://localhost:5173)
-2. **터미널**: Node.js가 있다면 `npm run dev`를 실행합니다. VS Code에서는 `Ctrl+Shift+B`(맥은 `Cmd+Shift+B`)로도 실행됩니다.
-
-`index.html`을 파일 탐색기에서 더블클릭해 여는 방식(file://)은 저장 기능이 제대로 동작하지 않을 수 있으니 위 방법으로 열어 주세요.
+- **실행**: VS Code에서 `Ctrl+Shift+B`(맥은 `Cmd+Shift+B`)를 누르거나 터미널에서 `npm run dev`를 실행하면 http://localhost:5173 이 열립니다. 코드를 고치면 화면이 바로 바뀝니다.
+- **디버깅**: 왼쪽 「실행 및 디버그」에서 **크롬에서 글방 디버깅**을 고르고 F5를 누르면 중단점을 걸 수 있습니다.
+- **배포용 빌드**: `npm run build` → `dist/` 폴더가 만들어집니다. `npm run preview`로 빌드 결과를 미리 볼 수 있습니다.
 
 ## 배포 (GitHub Pages)
 
+`main` 브랜치에 올리면 GitHub Actions가 자동으로 빌드해서 배포합니다. 처음 한 번만 설정이 필요합니다.
+
 1. GitHub 저장소의 **Settings → Pages**로 갑니다.
-2. **Source**를 `Deploy from a branch`, 브랜치를 `main` / `/ (root)`로 정하고 저장합니다.
-3. 잠시 뒤 `https://bomvomsss.github.io/posting-list/` 에서 열립니다.
+2. **Source**를 `GitHub Actions`로 바꿉니다.
+3. **Actions** 탭에서 「Deploy to GitHub Pages」가 끝나면 `https://bomvomsss.github.io/posting-list/` 에서 열립니다.
 
 휴대폰에서 이 주소를 열고 **홈 화면에 추가**(아이폰 사파리: 공유 → 홈 화면에 추가 / 안드로이드 크롬: 메뉴 → 앱 설치)하면 앱처럼 쓸 수 있습니다.
 
 ## 알아 둘 점
 
-- 글은 **그 브라우저 안에만** 저장됩니다. 다른 기기로 옮기려면 홈 화면 왼쪽 아래 **전체 백업 내려받기 → 백업 불러오기**를 쓰세요. (휴대폰에서는 폴더 줄 맨 끝의 **백업** 버튼을 쓰세요.)
+- 글은 **그 브라우저 안에만** 저장됩니다. 다른 기기로 옮기려면 **전체 백업 내려받기 → 백업 불러오기**를 쓰세요. (넓은 화면은 왼쪽 아래, 휴대폰은 폴더 줄 맨 끝의 **백업** 버튼)
 - 브라우저 데이터를 지우면 글도 지워지니 가끔 백업해 두세요.
 - Claude에서 쓰던 「글방」의 글도 같은 백업 파일로 옮겨 올 수 있습니다.
 
-## 파일 구성
+## 폴더 구성
 
-| 파일 | 설명 |
-| --- | --- |
-| `index.html` | 앱 전체(화면, 스타일, 스크립트) |
-| `sw.js` | 오프라인 실행을 위한 서비스 워커 |
-| `manifest.webmanifest`, `icon.svg` | 홈 화면 설치용 정보와 아이콘 |
-| `vendor/purify.min.js` | 본문 HTML 정리용 [DOMPurify](https://github.com/cure53/DOMPurify) 3.5.0 |
-| `.vscode/` | 추천 확장, 실행 작업, 편집 설정 |
+```
+├─ index.html                 앱이 붙는 HTML (Vite 시작점)
+├─ public/                    그대로 복사되는 파일
+│  ├─ sw.js                   오프라인 실행용 서비스 워커
+│  ├─ manifest.webmanifest    홈 화면 설치 정보
+│  └─ icon.svg                앱 아이콘
+├─ src/
+│  ├─ main.jsx                React 시작, 서비스 워커 등록
+│  ├─ App.jsx                 저장소 연결, 문서·폴더 상태, 화면 전환(#home / #doc-아이디)
+│  ├─ styles.css              전체 스타일 (밝은/어두운 테마)
+│  ├─ components/
+│  │  ├─ Home.jsx             홈 화면: 사이드바, 폴더, 검색·정렬, 문서 카드
+│  │  ├─ Editor.jsx           에디터: 서식 도구, 첨부, 자동 저장, 글자수, 문서 설정
+│  │  ├─ UI.jsx               대화상자·팝업 메뉴·알림
+│  │  └─ Icon.jsx             아이콘
+│  └─ lib/
+│     ├─ storage.js           IndexedDB 저장소
+│     └─ util.js              글자수 계산, 임베드 처리, HTML 정리, 이미지 줄이기
+├─ .github/workflows/deploy.yml  GitHub Pages 자동 배포
+└─ .vscode/                   추천 확장, 실행·디버그 설정
+```

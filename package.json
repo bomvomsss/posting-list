@@ -1,9 +1,24 @@
 {
   "name": "posting-list",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "글방 - 소설 등 창작용 문서 에디터 (PWA)",
+  "type": "module",
+  "description": "글방 - 소설 등 창작용 문서 에디터 (React + Vite, PWA)",
   "scripts": {
-    "dev": "npx --yes http-server . -p 5173 -c-1 -o"
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "engines": {
+    "node": ">=20.19"
+  },
+  "dependencies": {
+    "dompurify": "^3.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.2"
   }
 }

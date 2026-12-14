@@ -1,6 +1,8 @@
 {
-  "liveServer.settings.port": 5173,
   "editor.tabSize": 2,
+  "editor.formatOnSave": false,
   "files.encoding": "utf8",
-  "files.eol": "\n"
+  "files.eol": "\n",
+  "files.exclude": { "dist": true },
+  "search.exclude": { "node_modules": true, "dist": true, "package-lock.json": true }
 }

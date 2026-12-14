@@ -1,0 +1,239 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Home from './components/Home.jsx';
+import Editor from './components/Editor.jsx';
+import { useUI } from './components/UI.jsx';
+import { idbBackend, memBackend, queue } from './lib/storage.js';
+import { STATUS, sanitize, saveFile, timeout, uid } from './lib/util.js';
+
+const routeOf = () => {
+  const h = location.hash.slice(1);
+  return h.startsWith('doc-') ? h.slice(4) : null;
+};
+
+export default function App() {
+  const { ask, toast } = useUI();
+  const B = useRef(null);
+  const [docs, setDocsState] = useState([]);
+  const [folders, setFoldersState] = useState([]);
+  const docsRef = useRef([]);
+  const foldersRef = useRef([]);
+  const [loaded, setLoaded] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [openId, setOpenId] = useState(routeOf);
+  const editorApi = useRef(null);
+
+  // state와 ref를 함께 갱신 (비동기 저장에서 최신 값을 읽기 위해)
+  const setDocs = useCallback((fn) => { docsRef.current = typeof fn === 'function' ? fn(docsRef.current) : fn; setDocsState(docsRef.current); }, []);
+  const setFolders = useCallback((fn) => { foldersRef.current = typeof fn === 'function' ? fn(foldersRef.current) : fn; setFoldersState(foldersRef.current); }, []);
+
+  const failSave = useCallback((e) => {
+    console.error(e);
+    toast('저장하지 못했어요. 저장 공간이 부족한지 확인해 주세요.', 4000);
+  }, [toast]);
+
+  /* ---------- 시작: 저장소 연결 후 목록 불러오기 ---------- */
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const b = idbBackend();
+        await timeout(b.ready, 5000);
+        B.current = b;
+      } catch {
+        B.current = memBackend();
+        setNotice('이 브라우저에서는 저장소를 쓸 수 없어 창을 닫으면 글이 사라져요. 백업을 내려받아 주세요.');
+      }
+      try {
+        const [m, f] = await timeout(Promise.all([B.current.metas(), B.current.folders()]), 12000);
+        if (!alive) return;
+        setDocs(m || []);
+        setFolders(f || []);
+      } catch (e) {
+        console.error(e);
+        setNotice('서재를 불러오지 못했어요. 새로고침해 주세요.');
+      }
+      if (alive) setLoaded(true);
+    })();
+    return () => { alive = false; };
+  }, [setDocs, setFolders]);
+
+  /* ---------- 문서 다루기 ---------- */
+  const getDoc = (id) => docsRef.current.find((d) => d.id === id);
+
+  const updateDoc = useCallback(async (id, patch, persist = true) => {
+    let next = null;
+    setDocs((ds) => ds.map((d) => (d.id === id ? (next = { ...d, ...patch }) : d)));
+    if (!next || !persist) return next;
+    const { fresh, ...rec } = next;
+    try {
+      await queue('m:' + id, () => B.current.putMeta(rec));
+      if (fresh) setDocs((ds) => ds.map((d) => (d.id === id ? { ...d, fresh: false } : d)));
+    } catch (e) {
+      failSave(e);
+      throw e;
+    }
+    return next;
+  }, [setDocs, failSave]);
+
+  const saveBody = useCallback((id, html) => queue('b:' + id, () => B.current.putBody(id, html)), []);
+  const loadBody = useCallback((id) => B.current.getBody(id), []);
+
+  const newDoc = useCallback((view) => {
+    const now = Date.now();
+    const d = {
+      id: uid(), title: '', excerpt: '', folder: view?.startsWith('f:') ? view.slice(2) : '', status: 'draft',
+      pinned: view === 'star', trashed: false, created: now, updated: now, chars: 0, nospace: 0, goal: 0, memo: '', fresh: true,
+    };
+    setDocs((ds) => [...ds, d]);
+    location.hash = 'doc-' + d.id;
+  }, [setDocs]);
+
+  const purgeDoc = useCallback(async (id) => {
+    try {
+      await queue('b:' + id, () => B.current.delBody(id));
+      await queue('m:' + id, () => B.current.delMeta(id));
+      setDocs((ds) => ds.filter((d) => d.id !== id));
+    } catch (e) { failSave(e); }
+  }, [setDocs, failSave]);
+
+  const dupDoc = useCallback(async (id) => {
+    const d = getDoc(id);
+    if (!d) return;
+    const html = await B.current.getBody(id);
+    const now = Date.now();
+    const n = { ...d, id: uid(), title: (d.title || '제목 없음') + ' (사본)', created: now, updated: now, pinned: false, fresh: false };
+    try {
+      await saveBody(n.id, html);
+      const { fresh, ...rec } = n;
+      await B.current.putMeta(rec);
+      setDocs((ds) => [...ds, n]);
+      toast('사본을 만들었어요');
+    } catch (e) { failSave(e); }
+  }, [saveBody, setDocs, toast, failSave]);
+
+  const trashDoc = useCallback(async (id, on = true) => {
+    await updateDoc(id, { trashed: on, trashedAt: on ? Date.now() : 0 }).catch(() => {});
+    toast(on ? '휴지통으로 옮겼어요' : '되살렸어요');
+  }, [updateDoc, toast]);
+
+  /* ---------- 폴더 ---------- */
+  const createFolder = useCallback(async () => {
+    const name = await ask({ title: '새 작품 폴더', message: '작품이나 연재 단위로 글을 묶어 보세요.', input: 'text', label: '폴더 이름', placeholder: '예: 장편 「겨울의 숲」', ok: '만들기' });
+    if (!name || !name.trim()) return null;
+    const f = { id: uid(), name: name.trim().slice(0, 60), order: Date.now() };
+    try {
+      await queue('f:' + f.id, () => B.current.putFolder(f));
+      setFolders((fs) => [...fs, f]);
+      return f;
+    } catch (e) { failSave(e); return null; }
+  }, [ask, setFolders, failSave]);
+
+  const renameFolder = useCallback(async (id) => {
+    const f = foldersRef.current.find((x) => x.id === id);
+    if (!f) return;
+    const n = await ask({ title: '폴더 이름 바꾸기', input: 'text', label: '폴더 이름', value: f.name, ok: '저장' });
+    if (!n || !n.trim()) return;
+    const nf = { ...f, name: n.trim().slice(0, 60) };
+    await queue('f:' + id, () => B.current.putFolder(nf)).catch(failSave);
+    setFolders((fs) => fs.map((x) => (x.id === id ? nf : x)));
+  }, [ask, setFolders, failSave]);
+
+  const deleteFolder = useCallback(async (id) => {
+    if (!(await ask({ title: '폴더를 삭제할까요?', message: '폴더 안의 글은 지워지지 않고 미분류로 옮겨집니다.', ok: '폴더 삭제', danger: true }))) return false;
+    for (const d of docsRef.current.filter((d) => d.folder === id)) updateDoc(d.id, { folder: '' }).catch(() => {});
+    await queue('f:' + id, () => B.current.delFolder(id)).catch(failSave);
+    setFolders((fs) => fs.filter((x) => x.id !== id));
+    return true;
+  }, [ask, updateDoc, setFolders, failSave]);
+
+  /* ---------- 백업 ---------- */
+  const exportAll = useCallback(async () => {
+    toast('백업을 만드는 중…', 20000);
+    try {
+      const out = [];
+      for (const d of docsRef.current) { const { fresh, ...rec } = d; out.push({ ...rec, html: await B.current.getBody(d.id) }); }
+      const day = new Date();
+      const stamp = `${day.getFullYear()}${String(day.getMonth() + 1).padStart(2, '0')}${String(day.getDate()).padStart(2, '0')}`;
+      saveFile(`글방-백업-${stamp}.json`, JSON.stringify({ app: 'geulbang', v: 1, at: Date.now(), folders: foldersRef.current, docs: out }), 'application/json');
+      toast('백업 파일을 내려받았어요');
+    } catch (e) { console.error(e); toast('백업하지 못했어요'); }
+  }, [toast]);
+
+  const importAll = useCallback(async (file) => {
+    let data;
+    try { data = JSON.parse(await file.text()); } catch { return toast('백업 파일을 읽지 못했어요'); }
+    if (!data || data.app !== 'geulbang' || !Array.isArray(data.docs)) return toast('글방 백업 파일이 아니에요');
+    if (!(await ask({ title: '백업 불러오기', message: `글 ${data.docs.length}편과 폴더 ${(data.folders || []).length}개를 불러옵니다. 같은 글이 이미 있으면 백업 내용으로 바뀝니다.`, ok: '불러오기' }))) return;
+    toast('불러오는 중…', 60000);
+    try {
+      for (const fo of data.folders || []) {
+        if (!fo || typeof fo.id !== 'string') continue;
+        const x = { id: fo.id.slice(0, 40), name: String(fo.name || '폴더').slice(0, 60), order: +fo.order || 0 };
+        await B.current.putFolder(x);
+        setFolders((fs) => [...fs.filter((y) => y.id !== x.id), x]);
+      }
+      for (const d of data.docs) {
+        if (!d || typeof d.id !== 'string') continue;
+        const m = {
+          id: d.id.replace(/[^\w-]/g, '').slice(0, 40) || uid(), title: String(d.title || '').slice(0, 200), excerpt: String(d.excerpt || '').slice(0, 200),
+          folder: String(d.folder || ''), status: STATUS[d.status] ? d.status : 'draft', pinned: !!d.pinned, trashed: !!d.trashed,
+          created: +d.created || Date.now(), updated: +d.updated || Date.now(), chars: +d.chars || 0, nospace: +d.nospace || 0,
+          goal: +d.goal || 0, memo: String(d.memo || '').slice(0, 2000),
+        };
+        await B.current.putBody(m.id, sanitize(String(d.html || '')));
+        await B.current.putMeta(m);
+        setDocs((ds) => [...ds.filter((x) => x.id !== m.id), m]);
+      }
+      toast('백업을 불러왔어요');
+    } catch (e) { failSave(e); }
+  }, [ask, toast, setDocs, setFolders, failSave]);
+
+  /* ---------- 화면 전환 (#doc-아이디 / #home) ---------- */
+  useEffect(() => {
+    const onHash = async () => {
+      const next = routeOf();
+      const api = editorApi.current;
+      if (api && api.id !== next) {
+        const { id, empty } = await api.flush();
+        // 제목도 본문도 없는 새 글은 남기지 않음
+        if (empty) { setDocs((ds) => ds.filter((d) => d.id !== id)); B.current.delMeta(id).catch(() => {}); B.current.delBody(id).catch(() => {}); }
+      }
+      setOpenId(next);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [setDocs]);
+
+  const openDoc = openId && loaded ? docs.find((d) => d.id === openId) : null;
+  useEffect(() => {
+    if (loaded && openId && !docsRef.current.find((d) => d.id === openId)) location.hash = 'home';
+  }, [loaded, openId]);
+
+  if (openDoc)
+    return (
+      <Editor
+        key={openDoc.id}
+        doc={openDoc}
+        folders={folders}
+        apiRef={editorApi}
+        loadBody={loadBody}
+        saveBody={saveBody}
+        updateDoc={updateDoc}
+        createFolder={createFolder}
+        dupDoc={dupDoc}
+        failSave={failSave}
+      />
+    );
+
+  return (
+    <Home
+      docs={docs}
+      folders={folders}
+      loaded={loaded}
+      notice={notice}
+      actions={{ newDoc, updateDoc, purgeDoc, dupDoc, trashDoc, createFolder, renameFolder, deleteFolder, exportAll, importAll }}
+    />
+  );
+}
+
