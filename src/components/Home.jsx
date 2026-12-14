@@ -127,7 +127,7 @@ export default function Home({ docs, folders, loaded, notice, actions }) {
       <div id="main">
         <div className="mhead">
           <div>
-            <div className="brand mbrand" style={{ display: 'none', fontSize: 22, margin: '0 0 10px' }}>문<i>서</i></div>
+            <div className="brand mbrand" style={{ display: 'none', fontSize: 22, margin: '0 0 10px' }}>문서</div>
             <h1>{cur.name}</h1>
             {v.startsWith('f:') && (
               <button className="btn" type="button" style={{ minHeight: 36, marginTop: 8, fontSize: 14 }} onClick={(e) => folderMenu(v.slice(2), e.currentTarget)}>

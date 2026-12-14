@@ -24,7 +24,6 @@ input[type=text],input[type=search],input[type=url],input[type=number],select,te
 #home{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100%}
 #side{background:var(--side);color:var(--side-ink);padding:calc(28px + var(--sat)) 16px 24px;position:sticky;top:0;height:100vh;overflow:auto}
 .brand{font:700 30px/1.05 var(--sans);margin:0 8px 30px;letter-spacing:-.02em}
-.brand i{font-style:normal;color:var(--acc)}
 .nav{display:flex;flex-direction:column;gap:2px}
 .nav h3{font-size:13px;font-weight:500;color:var(--side-mute);margin:20px 8px 6px;display:flex;justify-content:space-between;align-items:center}
 .nav h3 button{color:var(--side-mute);font-size:13px;padding:4px 6px;border-radius:6px}
