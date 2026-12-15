@@ -1,12 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from './Icon.jsx';
 import SyncButton from './SyncButton.jsx';
 import { useUI } from './UI.jsx';
 import { LS, STATUS, cleanHTML, countText, esc, fmt, hydrate, parseEmbed, resizeImg, sanitize, saveFile, toDataURL } from '../lib/util.js';
 
-const DEFAULT_PREFS = { size: 18, lh: 1.9, indent: false, outline: true };
-const SIZES = [15, 16, 17, 18, 19, 20, 22, 24];
-const LINES = [1.5, 1.7, 1.9, 2.1, 2.4];
+const DEFAULT_PREFS = { indent: false, outline: true };
 const STATE_CMDS = ['bold', 'italic', 'underline', 'strikeThrough', 'insertUnorderedList', 'insertOrderedList', 'justifyCenter', 'justifyRight'];
 const MAX_VIDEO = 25e6;
 
@@ -64,12 +62,28 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
       setLoading(false);
       setSaved({ text: doc.fresh ? '' : '저장됨', err: false });
       refresh();
-      if (doc.fresh) ed.focus();
+      if (doc.fresh) titleRef.current.focus();
     })();
     return () => { alive = false; };
     // 문서가 바뀌면 컴포넌트가 새로 만들어지므로(key) 처음 한 번만 실행
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 제목 칸 높이를 글 길이와 화면 폭에 맞춤 (긴 제목은 여러 줄)
+  // CSS field-sizing을 지원하는 브라우저는 CSS가 알아서 맞추고, 아니면 여기서 높이를 계산함
+  const fitTitle = useCallback(() => {
+    const t = titleRef.current;
+    if (!t || CSS.supports('field-sizing', 'content')) return;
+    t.style.height = 'auto';
+    t.style.height = t.scrollHeight + 'px';
+  }, []);
+  useLayoutEffect(fitTitle, [title, fitTitle]);
+  useEffect(() => {
+    let w = 0;
+    const ro = new ResizeObserver(([e]) => { if (e.contentRect.width !== w) { w = e.contentRect.width; fitTitle(); } });
+    ro.observe(titleRef.current);
+    return () => ro.disconnect();
+  }, [fitTitle]);
 
   useEffect(() => {
     const old = document.title;
@@ -264,10 +278,6 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
   const addHr = () => insertHTML('<hr><p><br></p>');
   const clearFmt = () => { cmd('removeFormat'); block('p'); };
   const setBlock = (tag) => { if (!active[tag]) block(tag); };
-  const stepSize = (n) => {
-    const i = SIZES.indexOf(prefs.size);
-    setPrefs({ size: SIZES[Math.max(0, Math.min(SIZES.length - 1, (i < 0 ? 3 : i) + n))] });
-  };
   const toggleFocus = () => {
     setFocus(!focus);
     toast(!focus ? '집중 모드: 위쪽에 마우스를 올리면 메뉴가 보여요 (Esc로 끄기)' : '집중 모드를 껐어요');
@@ -279,19 +289,18 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
     { t: '제목 2', k: 'Ctrl+Alt+2', on: !!active.h2, fn: () => setBlock('h2') },
     { t: '인용', on: !!active.blockquote, fn: () => block('blockquote') },
   ];
-  const lhItems = () => LINES.map((n) => ({ t: `줄 간격 ${n}`, on: prefs.lh === n, fn: () => setPrefs({ lh: n }) }));
 
   // [키, 설명, 실행, 아이콘, 글자, 추가 클래스]
   const TB = [
     ['undo', '실행 취소 (Ctrl+Z)', () => cmd('undo'), 'undo'], ['redo', '다시 실행 (Ctrl+Y)', () => cmd('redo'), 'redo'],
-    ['print', '인쇄 (Ctrl+P)', () => window.print(), 'print'], '|', 'style', '|', 'size', '|',
+    ['print', '인쇄 (Ctrl+P)', () => window.print(), 'print'], '|', 'style', '|',
     ['bold', '굵게 (Ctrl+B)', () => cmd('bold'), null, 'B'], ['italic', '기울임 (Ctrl+I)', () => cmd('italic'), null, 'I', 't-i'],
     ['underline', '밑줄 (Ctrl+U)', () => cmd('underline'), null, 'U', 't-u'], ['strikeThrough', '취소선', () => cmd('strikeThrough'), null, 'S', 't-s'], '|',
     ['link', '링크 (Ctrl+K)', linkDlg, 'link'], ['img', '이미지', pickImg, 'img'], ['vid', '영상 파일', pickVid, 'vid'],
     ['emb', '유튜브·웹 임베드', () => embedDlg(), 'emb'], ['hr', '장면 전환(＊＊＊)', addHr, 'hr'], '|',
     ['justifyLeft', '왼쪽 정렬', () => cmd('justifyLeft'), 'al'], ['justifyCenter', '가운데 정렬', () => cmd('justifyCenter'), 'ac'],
     ['justifyRight', '오른쪽 정렬', () => cmd('justifyRight'), 'ar'],
-    ['lh', '줄 간격 (문서 전체)', (e) => menu(e.currentTarget, lhItems(), { left: true }), 'lh'], '|',
+    '|',
     ['insertUnorderedList', '글머리 목록', () => cmd('insertUnorderedList'), 'ul'], ['insertOrderedList', '번호 목록', () => cmd('insertOrderedList'), 'ol'], '|',
     ['clear', '서식 지우기', clearFmt, 'clear'],
   ];
@@ -353,7 +362,6 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
   const goal = doc.goal || 0;
   const pct = goal ? Math.min(100, (counts.all / goal) * 100) : 0;
   const folderName = folders.find((f) => f.id === doc.folder)?.name;
-  const edStyle = { '--wsz': prefs.size + 'px', '--wlh': prefs.lh };
 
   const moveFolder = async () => {
     let r = await ask({ title: '폴더 옮기기', label: '옮길 폴더', options: [['', '미분류'], ...folders.map((f) => [f.id, f.name]), ['__new', '+ 새 폴더 만들기']], value: folderName ? doc.folder : '', ok: '옮기기' });
@@ -377,7 +385,7 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
     파일: () => [
       { t: '새 문서', ic: 'doc', fn: () => newDoc(folderName ? 'f:' + doc.folder : 'all') },
       { t: '사본 만들기', ic: 'dup', fn: onDup }, '|',
-      { t: '이름 바꾸기', ic: 'edit', fn: () => titleRef.current.select() },
+      { t: '이름 바꾸기', ic: 'edit', fn: () => { titleRef.current.focus(); titleRef.current.select(); } },
       { t: '폴더 옮기기', ic: 'move', fn: moveFolder }, '|',
       { t: '본문 텍스트 복사', ic: 'copy', fn: onCopy },
       { t: '텍스트(.txt)로 내려받기', ic: 'dl', fn: onTxt },
@@ -423,19 +431,7 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
           </button>
           <div className="etitle">
             <div className="trow">
-              <span className="tgrow" data-v={title || '제목 없는 문서'}>
-                <input id="title" type="text" size={1} ref={titleRef} placeholder="제목 없는 문서" aria-label="제목" value={title} maxLength={200} autoComplete="off"
-                  onChange={(e) => { setTitle(e.target.value); titleVal.current = e.target.value; markDirty(); }}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
-                    e.preventDefault();
-                    edRef.current.focus();
-                    const r = document.createRange();
-                    r.selectNodeContents(edRef.current.firstElementChild || edRef.current);
-                    r.collapse(true);
-                    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-                  }} />
-              </span>
+              <button className={'dname' + (title ? '' : ' none')} type="button" title="제목 고치기" onClick={() => titleRef.current.focus()}>{title || '제목 없는 문서'}</button>
               <button className={'ib sm star' + (doc.pinned ? ' on' : '')} type="button" aria-label="즐겨찾기" aria-pressed={!!doc.pinned} title="즐겨찾기"
                 onClick={() => setMeta({ pinned: !doc.pinned })}><Icon name="star" /></button>
               <button className="ib sm" type="button" aria-label="폴더 옮기기" title={'폴더: ' + (folderName || '미분류')} onClick={moveFolder}><Icon name="move" /></button>
@@ -461,12 +457,6 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
               <button key={t} className="pick" type="button" title="문단 스타일" aria-haspopup="menu" onClick={(e) => menu(e.currentTarget, styleItems(), { left: true })}>
                 <span>{styleName}</span><Icon name="down" size={16} />
               </button>
-            ) : t === 'size' ? (
-              <span key={t} className="stepper" title="글자 크기 (문서 전체)">
-                <button className="ib" type="button" aria-label="글자 작게" onClick={() => stepSize(-1)}><Icon name="minus" /></button>
-                <output aria-label="글자 크기">{prefs.size}</output>
-                <button className="ib" type="button" aria-label="글자 크게" onClick={() => stepSize(1)}><Icon name="plus" /></button>
-              </span>
             ) : (
               <button key={t[0]} className={`ib ${t[5] || ''} ${active[t[0]] ? 'on' : ''}`} type="button" title={t[1]} aria-label={t[1]} onClick={t[2]}>
                 {t[3] ? <Icon name={t[3]} /> : t[4]}
@@ -487,7 +477,18 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
         )}
       <div id="paperwrap">
         <article id="paper" ref={paperRef}>
-          <div id="ed" ref={edRef} className={prefs.indent ? 'indent' : ''} style={edStyle}
+          <textarea id="title" ref={titleRef} rows={1} placeholder="제목" aria-label="제목" value={title} maxLength={200}
+            onChange={(e) => { const v = e.target.value.replace(/\n/g, ' '); setTitle(v); titleVal.current = v; markDirty(); }}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+              e.preventDefault(); // 제목에서 Enter를 누르면 본문 첫 줄로
+              edRef.current.focus();
+              const r = document.createRange();
+              r.selectNodeContents(edRef.current.firstElementChild || edRef.current);
+              r.collapse(true);
+              const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+            }} />
+          <div id="ed" ref={edRef} className={prefs.indent ? 'indent' : ''}
             contentEditable={!loading} suppressContentEditableWarning spellCheck={false} aria-label="본문"
             onInput={changed}
             onFocus={() => {
@@ -619,18 +620,6 @@ function Sheet({ doc, folders, counts, prefs, setPrefs, onClose, setMeta, create
           memoT.current = setTimeout(() => setMeta({ memo: v }), 700);
         }} />
         <h4>보기</h4>
-        <div className="grid2">
-          <label style={{ fontSize: 13 }}>글자 크기
-            <select value={prefs.size} onChange={(e) => setPrefs({ size: +e.target.value })}>
-              {SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-          </label>
-          <label style={{ fontSize: 13 }}>줄 간격
-            <select value={prefs.lh} onChange={(e) => setPrefs({ lh: +e.target.value })}>
-              {LINES.map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-          </label>
-        </div>
         <label style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 10, fontSize: 15, minHeight: 44 }}>
           <input type="checkbox" checked={prefs.indent} onChange={(e) => setPrefs({ indent: e.target.checked })} style={{ width: 20, height: 20 }} />
           문단 첫 줄 들여쓰기
