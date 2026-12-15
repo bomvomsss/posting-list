@@ -97,6 +97,26 @@ input[type=text],input[type=search],input[type=url],input[type=email],input[type
 .card .meta{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:12px;color:var(--mute);align-items:center;padding-right:60px;min-height:44px;align-content:flex-start}
 .card .cact{position:absolute;bottom:6px;right:6px;display:flex}
 .card .cact .ib{width:32px;height:32px}
+/* 여러 글 선택: 마우스를 올리거나 선택 중이면 문서 아이콘 자리에 체크 상자 */
+.card .ck{display:grid;place-items:center;width:32px;height:32px;margin:-7px -7px -7px -7px;flex:none;border-radius:6px;color:var(--acc)}
+.card .ck .box{display:none;place-items:center;width:18px;height:18px;border:2px solid var(--mute);border-radius:4px;background:var(--paper);color:transparent}
+.card:hover .ck svg:first-child,.card:focus-within .ck svg:first-child,.selecting .card .ck svg:first-child{display:none}
+.card:hover .ck .box,.card:focus-within .ck .box,.selecting .card .ck .box{display:grid}
+.card.sel .ck .box{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+.card.sel,.card.sel:hover{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc);background:var(--tint)}
+.grid.list .card.sel,.grid.list .card.sel:hover{background:var(--tint);border-color:var(--line);box-shadow:inset 3px 0 0 var(--acc)}
+.selecting .card .cact,.selecting #fab{display:none}
+.selecting .card .meta{padding-right:0}
+.selecting #main{padding-bottom:96px}
+.mhead .ib.on{background:var(--acc);color:var(--acc-ink)}
+#selbar{position:fixed;left:50%;bottom:calc(20px + var(--sab));transform:translateX(-50%);z-index:9;display:flex;align-items:center;gap:4px;width:max-content;max-width:calc(100vw - 16px);background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:0 4px 18px #0003;padding:4px 8px 4px 4px}
+#selbar b{font-weight:600;font-size:14px;white-space:nowrap;padding:0 6px 0 2px}
+#selbar .sp{flex:1;min-width:8px}
+#selbar .sb{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;border-radius:8px;font-size:14px;white-space:nowrap}
+#selbar .sb svg{width:18px;height:18px}
+#selbar .sb:hover:not(:disabled){background:var(--tint)}
+#selbar .sb.danger{color:#c0392b}
+#selbar .sb:disabled{opacity:.4;cursor:default}
 .star.on{color:var(--acc)}.star.on svg{fill:var(--acc)}
 .fchip{display:inline-flex;gap:4px;align-items:center}
 .grid.list{grid-template-columns:minmax(0,1fr);gap:0}
@@ -228,6 +248,13 @@ body.focus #sbar{opacity:.35}body.focus #sbar:hover{opacity:1}
 #sheet h4{font-size:13px;color:var(--mute);font-weight:500;margin:22px 0 8px}
 #sheet .stat{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;font-size:15px}
 #sheet .stat b{font-variant-numeric:tabular-nums;text-align:right}
+.forder ol{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:10px;max-height:min(420px,55vh);overflow:auto}
+.forder li{display:flex;align-items:center;gap:10px;padding:2px 4px 2px 14px;border-bottom:1px solid var(--line)}
+.forder li:last-child{border-bottom:0}
+.forder li svg{color:var(--acc);flex:none}
+.forder li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.forder li .ib:disabled{opacity:.25;cursor:default;background:none}
+#chips button{-webkit-touch-callout:none;user-select:none}
 #sheet .acts{display:flex;flex-direction:column;gap:8px}
 #sheet .acts .btn{justify-content:flex-start}
 .pop{position:fixed;z-index:40;background:var(--paper);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px #0003;padding:6px 0;min-width:200px;max-height:calc(100vh - 16px);overflow:auto}
@@ -264,6 +291,8 @@ body.focus #sbar{opacity:.35}body.focus #sbar:hover{opacity:1}
  .info{padding:10px}
  .grid.list .info{display:block}.grid.list .card{padding:10px 4px}
  .grid.list .card h2{margin-bottom:4px}.grid.list .card .meta{gap:4px 10px;font-size:12px}
+ #selbar{left:8px;right:8px;transform:none;width:auto;flex-wrap:wrap}
+ #selbar .sb{padding:0 8px}
  .login{border-color:transparent;background:none;padding:0 12px;min-height:44px}.login span{display:none}
  .ebar{padding:6px 4px 2px;gap:0}
  .trow .ib{display:none}

@@ -1,11 +1,44 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from './Icon.jsx';
 import SyncButton from './SyncButton.jsx';
 import { useUI } from './UI.jsx';
 import { LS, fmt, when } from '../lib/util.js';
 
+// 폴더 순서 바꾸기 창: 위·아래 버튼으로 바로바로 반영 (휴대폰에서도 쓰기 쉽게)
+function FolderOrder({ list, move, byName, onClose }) {
+  const ref = useRef();
+  useEffect(() => {
+    ref.current?.focus();
+    const k = (e) => e.key === 'Escape' && onClose();
+    document.addEventListener('keydown', k);
+    return () => document.removeEventListener('keydown', k);
+  }, [onClose]);
+  const last = list.length - 1;
+  return (
+    <div className="scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dlg forder" role="dialog" aria-modal="true" aria-labelledby="forder-h">
+        <h2 id="forder-h">폴더 순서 바꾸기</h2>
+        <p>위·아래 버튼으로 옮기면 바로 반영돼요.</p>
+        <ol>
+          {list.map((f, i) => (
+            <li key={f.id}>
+              <Icon name="folder" size={18} /><span>{f.name}</span>
+              <button className="ib" type="button" disabled={i === 0} aria-label={f.name + ' 위로'} title="위로" onClick={() => move(f.id.slice(2), i - 1)}><Icon name="up" /></button>
+              <button className="ib" type="button" disabled={i === last} aria-label={f.name + ' 아래로'} title="아래로" onClick={() => move(f.id.slice(2), i + 1)}><Icon name="down" /></button>
+            </li>
+          ))}
+        </ol>
+        <div className="row">
+          <button className="btn alt" type="button" onClick={byName}>이름순으로 정렬</button>
+          <button className="btn pri" type="button" ref={ref} onClick={onClose}>완료</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Home({ docs, folders, loaded, notice, sync, actions }) {
-  const { ask, menu } = useUI();
+  const { ask, menu, toast } = useUI();
   const [view, setViewState] = useState(() => LS.get('view', 'all'));
   const [q, setQ] = useState('');
   const [sort, setSort] = useState(() => { const s = LS.get('sort', 'upd'); return s === 'len' ? 'upd' : s; }); // 'len'은 없어진 정렬
@@ -14,7 +47,13 @@ export default function Home({ docs, folders, loaded, notice, sync, actions }) {
   const impRef = useRef();
 
   const folderName = (id) => folders.find((f) => f.id === id)?.name || '';
-  const setView = (v) => { setViewState(v); LS.set('view', v); window.scrollTo(0, 0); };
+  const setView = (v) => { setViewState(v); LS.set('view', v); clearSel(); window.scrollTo(0, 0); };
+
+  // 여러 글 선택 (selMode: 휴대폰처럼 마우스를 올릴 수 없을 때 '선택' 버튼으로 켬)
+  const [sel, setSel] = useState(() => new Set());
+  const [selMode, setSelMode] = useState(false);
+  const lastPick = useRef(null);
+  const clearSel = () => { setSel(new Set()); setSelMode(false); lastPick.current = null; };
 
   const live = docs.filter((d) => !d.trashed && !d.fresh);
   const cnt = (fn) => live.filter(fn).length;
@@ -60,12 +99,17 @@ export default function Home({ docs, folders, loaded, notice, sync, actions }) {
   const open = (d) => { location.hash = 'doc-' + d.id; };
   const newDoc = () => actions.newDoc(v);
 
+  // 옮길 폴더 고르기: 폴더 아이디('' = 미분류) 또는 취소하면 null
+  const pickFolder = async (title, cur) => {
+    const r = await ask({ title, label: '옮길 폴더', options: [['', '미분류'], ...folders.map((f) => [f.id, f.name]), ['__new', '+ 새 폴더 만들기']], value: cur, ok: '옮기기' });
+    if (r == null) return null;
+    if (r !== '__new') return r;
+    const f = await actions.createFolder();
+    return f ? f.id : null;
+  };
   const moveDoc = async (d) => {
-    const r = await ask({ title: '폴더 옮기기', label: '옮길 폴더', options: [['', '미분류'], ...folders.map((f) => [f.id, f.name]), ['__new', '+ 새 폴더 만들기']], value: d.folder || '', ok: '옮기기' });
-    if (r == null) return;
-    let fid = r;
-    if (r === '__new') { const f = await actions.createFolder(); if (!f) return; fid = f.id; }
-    actions.updateDoc(d.id, { folder: fid }).catch(() => {});
+    const fid = await pickFolder('폴더 옮기기', d.folder || '');
+    if (fid != null) actions.updateDoc(d.id, { folder: fid }).catch(() => {});
   };
   const docMenu = (d, anchor) => {
     if (d.trashed)
@@ -90,12 +134,13 @@ export default function Home({ docs, folders, loaded, notice, sync, actions }) {
     if (ids.join() !== fIds.join()) actions.reorderFolders(ids);
   };
   const sortFoldersByName = () => actions.reorderFolders([...folders].sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true })).map((f) => f.id));
+  const [ordering, setOrdering] = useState(false); // 폴더 순서 바꾸기 창
   const folderMenu = (fid, anchor) => {
     const i = fIds.indexOf(fid), last = fIds.length - 1;
     menu(anchor, [
       ...(i > 0 ? [{ t: '맨 위로', ic: 'up', fn: () => moveFolderTo(fid, 0) }, { t: '위로 옮기기', ic: 'up', fn: () => moveFolderTo(fid, i - 1) }] : []),
       ...(i < last ? [{ t: '아래로 옮기기', ic: 'down', fn: () => moveFolderTo(fid, i + 1) }, { t: '맨 아래로', ic: 'down', fn: () => moveFolderTo(fid, last) }] : []),
-      ...(last > 0 ? [{ t: '모든 폴더 이름순 정렬', ic: 'sortaz', fn: sortFoldersByName }, '|'] : []),
+      ...(last > 0 ? [{ t: '폴더 순서 바꾸기…', ic: 'sortaz', fn: () => setOrdering(true) }, '|'] : []),
       { t: '이름 바꾸기', ic: 'edit', fn: () => actions.renameFolder(fid) },
       { t: '폴더 삭제', ic: 'trash', danger: true, fn: async () => { if (await actions.deleteFolder(fid) && view === 'f:' + fid) setView('all'); } },
     ]);
@@ -110,6 +155,56 @@ export default function Home({ docs, folders, loaded, notice, sync, actions }) {
     LS.set('folded', [...n]);
   };
   const searching = !!q.trim();
+
+  // 지금 화면에 보이는 순서대로 (접힌 폴더의 글은 빼고)
+  const shown = grouped ? groups.flatMap((g) => (folded.has(g.id) && !searching ? [] : g.docs)) : list;
+  const picked = shown.filter((d) => sel.has(d.id)); // 검색·접기로 가려진 글은 선택에서 빠짐
+  const selecting = selMode || picked.length > 0;
+  const allPicked = shown.length > 0 && picked.length === shown.length;
+  const togglePick = (d, range) => {
+    const n = new Set(sel);
+    const a = range && lastPick.current ? shown.findIndex((x) => x.id === lastPick.current) : -1;
+    const b = shown.findIndex((x) => x.id === d.id);
+    if (a >= 0 && b >= 0) { // Shift: 마지막으로 누른 글부터 여기까지 한꺼번에
+      const on = !sel.has(d.id) || sel.has(lastPick.current);
+      for (const x of shown.slice(Math.min(a, b), Math.max(a, b) + 1)) on ? n.add(x.id) : n.delete(x.id);
+    } else n.has(d.id) ? n.delete(d.id) : n.add(d.id);
+    lastPick.current = d.id;
+    setSel(n);
+  };
+  const pickAll = () => setSel(allPicked ? new Set() : new Set(shown.map((d) => d.id)));
+
+  const moveSel = async () => {
+    const ds = picked;
+    const same = ds.every((d) => (d.folder || '') === (ds[0].folder || ''));
+    const fid = await pickFolder(`${ds.length}편 폴더 옮기기`, same ? ds[0].folder || '' : '');
+    if (fid == null) return;
+    await Promise.all(ds.map((d) => actions.updateDoc(d.id, { folder: fid }).catch(() => {})));
+    toast(`${ds.length}편을 ${fid ? `「${folderName(fid)}」 폴더로` : '미분류로'} 옮겼어요`);
+    clearSel();
+  };
+  const trashSel = async (on = true) => {
+    const ds = picked, now = Date.now();
+    await Promise.all(ds.map((d) => actions.updateDoc(d.id, { trashed: on, trashedAt: on ? now : 0 }).catch(() => {})));
+    toast(on ? `${ds.length}편을 휴지통으로 옮겼어요` : `${ds.length}편을 되살렸어요`);
+    clearSel();
+  };
+  const purgeSel = async () => {
+    const ds = picked;
+    if (!(await ask({ title: '영구 삭제할까요?', message: `선택한 ${ds.length}편의 글을 되돌릴 수 없게 지웁니다.`, ok: '영구 삭제', danger: true }))) return;
+    for (const d of ds) await actions.purgeDoc(d.id);
+    toast(`${ds.length}편을 영구 삭제했어요`);
+    clearSel();
+  };
+
+  // Esc로 선택 풀기 (대화상자·메뉴가 떠 있을 때는 그쪽이 먼저)
+  useEffect(() => {
+    if (!selecting) return;
+    const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.dlg, .pop')) clearSel(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selecting]);
+  useEffect(() => { lastPick.current = null; }, [q]);
 
   // 사이드바에서 폴더를 끌어서 순서 바꾸기
   const dragId = useRef(null);
@@ -132,12 +227,23 @@ export default function Home({ docs, folders, loaded, notice, sync, actions }) {
   // 글 카드 하나
   const card = (d) => {
     const fn = folderName(d.folder);
+    const on = sel.has(d.id);
     return (
-      <div key={d.id} className="card" tabIndex={0} role="link" aria-label={d.title || '제목 없음'}
-        onClick={(e) => { if (e.target.closest('button')) return; d.trashed ? docMenu(d, e.currentTarget.querySelector('.more')) : open(d); }}
+      <div key={d.id} className={'card' + (on ? ' sel' : '')} tabIndex={0} role="link" aria-label={d.title || '제목 없음'}
+        onClick={(e) => {
+          if (e.target.closest('button')) return;
+          if (selecting || e.ctrlKey || e.metaKey) return togglePick(d, e.shiftKey);
+          d.trashed ? docMenu(d, e.currentTarget.querySelector('.more')) : open(d);
+        }}
         onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && e.currentTarget.click()}>
         <div className="info">
-          <h2 className={d.title ? '' : 'untitled'}><Icon name="doc" size={18} /><span>{d.title || '제목 없음'}</span></h2>
+          <h2 className={d.title ? '' : 'untitled'}>
+            <button className="ck" type="button" role="checkbox" aria-checked={on} aria-label={'선택: ' + (d.title || '제목 없음')} title="선택 (Shift: 범위 선택)"
+              onClick={(e) => togglePick(d, e.shiftKey)}>
+              <Icon name="doc" size={18} /><i className="box"><Icon name="check" size={14} /></i>
+            </button>
+            <span>{d.title || '제목 없음'}</span>
+          </h2>
           <div className="thumb" aria-hidden="true"><p>{d.excerpt}</p></div>
           <div className="meta">
             {fn && !grouped && <span className="fchip"><Icon name="folder" size={14} />{fn}</span>}
@@ -189,12 +295,38 @@ export default function Home({ docs, folders, loaded, notice, sync, actions }) {
       </button>
     );
   };
-  const Chip = ({ i }) => (
-    <button className={v === i.id ? 'on' : ''} type="button" onClick={() => setView(i.id)}>{i.name} {i.n}</button>
-  );
+  // 좁은 화면 위쪽 칩. 폴더 칩은 길게 누르면(마우스는 오른쪽 클릭) 순서 바꾸기 메뉴
+  const press = useRef({ t: 0, fired: false });
+  const chip = (i) => {
+    const isF = i.id.startsWith('f:'), fid = i.id.slice(2);
+    const stop = () => clearTimeout(press.current.t);
+    return (
+      <button key={i.id} className={v === i.id ? 'on' : ''} type="button"
+        onClick={() => { if (press.current.fired) { press.current.fired = false; return; } setView(i.id); }}
+        {...(isF && {
+          title: '길게 눌러 순서 바꾸기',
+          onPointerDown: (e) => {
+            press.current.fired = false;
+            if (e.pointerType === 'mouse') return;
+            const el = e.currentTarget;
+            stop();
+            press.current.t = setTimeout(() => { press.current.fired = true; folderMenu(fid, el); }, 450);
+          },
+          onPointerUp: stop, onPointerCancel: stop, onPointerLeave: stop,
+          onContextMenu: (e) => {
+            e.preventDefault();
+            if (press.current.fired) return; // 길게 누르기로 이미 열림
+            stop();
+            folderMenu(fid, e.currentTarget);
+          },
+        })}>
+        {i.name} {i.n}
+      </button>
+    );
+  };
 
   return (
-    <section id="home" className={side ? '' : 'noside'}>
+    <section id="home" className={(side ? '' : 'noside') + (selecting ? ' selecting' : '')}>
       <header id="htop">
         <button className="ib menu-btn" type="button" aria-label="사이드바 열고 닫기" title="사이드바" aria-expanded={side}
           onClick={() => { setSide(!side); LS.set('side', !side); }}><Icon name="all" /></button>
@@ -239,9 +371,9 @@ export default function Home({ docs, folders, loaded, notice, sync, actions }) {
 
         <div className="in">
           <div id="chips">
-            {[...items, ...fItems].map((i) => <Chip key={i.id} i={i} />)}
+            {[...items, ...fItems].map(chip)}
             <button type="button" onClick={actions.createFolder}>+ 폴더</button>
-            <Chip i={trash} />
+            {chip(trash)}
           </div>
 
           {notice && <div className="banner">{notice}</div>}
@@ -257,6 +389,13 @@ export default function Home({ docs, folders, loaded, notice, sync, actions }) {
               )}
               {loaded && v === 'trash' && list.length > 0 && (
                 <button className="btn" type="button" onClick={emptyTrash}><Icon name="trash" />휴지통 비우기</button>
+              )}
+              {loaded && list.length > 0 && (
+                <button className={'ib' + (selecting ? ' on' : '')} type="button" aria-pressed={selecting} aria-label="여러 글 선택" title="여러 글 선택 (Ctrl+클릭, Shift+클릭으로도 선택)"
+                  onClick={() => (selecting ? clearSel() : setSelMode(true))}><Icon name="check" /></button>
+              )}
+              {fItems.length > 1 && (
+                <button className="ib" type="button" aria-label="폴더 순서 바꾸기" title="폴더 순서 바꾸기" onClick={() => setOrdering(true)}><Icon name="sortaz" /></button>
               )}
               <select value={sort} onChange={(e) => { setSort(e.target.value); LS.set('sort', e.target.value); }} aria-label="정렬">
                 <option value="upd">최근 수정순</option>
@@ -305,6 +444,26 @@ export default function Home({ docs, folders, loaded, notice, sync, actions }) {
         </div>
       </div>
 
+      {ordering && <FolderOrder list={fItems} move={moveFolderTo} byName={sortFoldersByName} onClose={() => setOrdering(false)} />}
+      {selecting && (
+        <div id="selbar" role="toolbar" aria-label="선택한 글">
+          <button className="ib" type="button" aria-label="선택 풀기" title="선택 풀기 (Esc)" onClick={clearSel}><Icon name="x" /></button>
+          <b>{picked.length ? `${picked.length}편 선택` : '글을 눌러 선택하세요'}</b>
+          <button className="sb" type="button" onClick={pickAll}>{allPicked ? '모두 해제' : '모두 선택'}</button>
+          <span className="sp" />
+          {v === 'trash' ? (
+            <>
+              <button className="sb" type="button" disabled={!picked.length} onClick={() => trashSel(false)}><Icon name="restore" />되살리기</button>
+              <button className="sb danger" type="button" disabled={!picked.length} onClick={purgeSel}><Icon name="trash" />영구 삭제</button>
+            </>
+          ) : (
+            <>
+              <button className="sb" type="button" disabled={!picked.length} onClick={moveSel}><Icon name="move" />폴더 옮기기</button>
+              <button className="sb danger" type="button" disabled={!picked.length} onClick={() => trashSel()}><Icon name="trash" />삭제</button>
+            </>
+          )}
+        </div>
+      )}
       <button id="fab" type="button" aria-label="새 문서" onClick={newDoc}><Icon name="plus" size={26} /></button>
       <input ref={impRef} type="file" accept="application/json,.json" hidden
         onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) actions.importAll(f); }} />
