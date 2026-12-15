@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Home from './components/Home.jsx';
 import Editor from './components/Editor.jsx';
 import { useUI } from './components/UI.jsx';
 import { idbBackend, memBackend, queue } from './lib/storage.js';
-import { STATUS, sanitize, saveFile, timeout, uid } from './lib/util.js';
+import { noteDelete } from './lib/sync.js';
+import { useSync } from './lib/useSync.js';
+import { modOf, nextMod, normFolder, normMeta, sanitize, saveFile, timeout, uid } from './lib/util.js';
 
 const routeOf = () => {
   const h = location.hash.slice(1);
@@ -18,6 +20,8 @@ export default function App() {
   const docsRef = useRef([]);
   const foldersRef = useRef([]);
   const [loaded, setLoaded] = useState(false);
+  const [canSync, setCanSync] = useState(false); // 브라우저 저장소에서 목록을 제대로 불러왔을 때만 동기화
+  const [reload, setReload] = useState(0); // 열려 있는 글이 밖에서 바뀌면 편집기를 새로 불러옴
   const [notice, setNotice] = useState('');
   const [openId, setOpenId] = useState(routeOf);
   const editorApi = useRef(null);
@@ -48,6 +52,7 @@ export default function App() {
         if (!alive) return;
         setDocs(m || []);
         setFolders(f || []);
+        setCanSync(B.current.kind === 'idb');
       } catch (e) {
         console.error(e);
         setNotice('서재를 불러오지 못했어요. 새로고침해 주세요.');
@@ -62,7 +67,7 @@ export default function App() {
 
   const updateDoc = useCallback(async (id, patch, persist = true) => {
     let next = null;
-    setDocs((ds) => ds.map((d) => (d.id === id ? (next = { ...d, ...patch }) : d)));
+    setDocs((ds) => ds.map((d) => (d.id === id ? (next = { ...d, ...patch, mod: nextMod(d) }) : d)));
     if (!next || !persist) return next;
     const { fresh, ...rec } = next;
     try {
@@ -92,6 +97,7 @@ export default function App() {
     try {
       await queue('b:' + id, () => B.current.delBody(id));
       await queue('m:' + id, () => B.current.delMeta(id));
+      noteDelete('doc', id);
       setDocs((ds) => ds.filter((d) => d.id !== id));
     } catch (e) { failSave(e); }
   }, [setDocs, failSave]);
@@ -101,7 +107,7 @@ export default function App() {
     if (!d) return;
     const html = await B.current.getBody(id);
     const now = Date.now();
-    const n = { ...d, id: uid(), title: (d.title || '제목 없음') + ' (사본)', created: now, updated: now, pinned: false, fresh: false };
+    const n = { ...d, id: uid(), title: (d.title || '제목 없음') + ' (사본)', created: now, updated: now, mod: now, pinned: false, fresh: false };
     try {
       await saveBody(n.id, html);
       const { fresh, ...rec } = n;
@@ -120,7 +126,7 @@ export default function App() {
   const createFolder = useCallback(async () => {
     const name = await ask({ title: '새 작품 폴더', message: '작품이나 연재 단위로 글을 묶어 보세요.', input: 'text', label: '폴더 이름', placeholder: '예: 장편 「겨울의 숲」', ok: '만들기' });
     if (!name || !name.trim()) return null;
-    const f = { id: uid(), name: name.trim().slice(0, 60), order: Date.now() };
+    const f = { id: uid(), name: name.trim().slice(0, 60), order: Date.now(), mod: Date.now() };
     try {
       await queue('f:' + f.id, () => B.current.putFolder(f));
       setFolders((fs) => [...fs, f]);
@@ -133,7 +139,7 @@ export default function App() {
     if (!f) return;
     const n = await ask({ title: '폴더 이름 바꾸기', input: 'text', label: '폴더 이름', value: f.name, ok: '저장' });
     if (!n || !n.trim()) return;
-    const nf = { ...f, name: n.trim().slice(0, 60) };
+    const nf = { ...f, name: n.trim().slice(0, 60), mod: nextMod(f) };
     await queue('f:' + id, () => B.current.putFolder(nf)).catch(failSave);
     setFolders((fs) => fs.map((x) => (x.id === id ? nf : x)));
   }, [ask, setFolders, failSave]);
@@ -141,7 +147,7 @@ export default function App() {
   const deleteFolder = useCallback(async (id) => {
     if (!(await ask({ title: '폴더를 삭제할까요?', message: '폴더 안의 글은 지워지지 않고 미분류로 옮겨집니다.', ok: '폴더 삭제', danger: true }))) return false;
     for (const d of docsRef.current.filter((d) => d.folder === id)) updateDoc(d.id, { folder: '' }).catch(() => {});
-    await queue('f:' + id, () => B.current.delFolder(id)).catch(failSave);
+    await queue('f:' + id, () => B.current.delFolder(id)).then(() => noteDelete('folder', id)).catch(failSave);
     setFolders((fs) => fs.filter((x) => x.id !== id));
     return true;
   }, [ask, updateDoc, setFolders, failSave]);
@@ -168,18 +174,13 @@ export default function App() {
     try {
       for (const fo of data.folders || []) {
         if (!fo || typeof fo.id !== 'string') continue;
-        const x = { id: fo.id.slice(0, 40), name: String(fo.name || '폴더').slice(0, 60), order: +fo.order || 0 };
+        const x = { ...normFolder(fo, fo.id.slice(0, 40)), mod: Date.now() };
         await B.current.putFolder(x);
         setFolders((fs) => [...fs.filter((y) => y.id !== x.id), x]);
       }
       for (const d of data.docs) {
         if (!d || typeof d.id !== 'string') continue;
-        const m = {
-          id: d.id.replace(/[^\w-]/g, '').slice(0, 40) || uid(), title: String(d.title || '').slice(0, 200), excerpt: String(d.excerpt || '').slice(0, 200),
-          folder: String(d.folder || ''), status: STATUS[d.status] ? d.status : 'draft', pinned: !!d.pinned, trashed: !!d.trashed,
-          created: +d.created || Date.now(), updated: +d.updated || Date.now(), chars: +d.chars || 0, nospace: +d.nospace || 0,
-          goal: +d.goal || 0, memo: String(d.memo || '').slice(0, 2000),
-        };
+        const m = { ...normMeta(d, d.id.replace(/[^\w-]/g, '').slice(0, 40) || uid()), mod: Date.now() };
         await B.current.putBody(m.id, sanitize(String(d.html || '')));
         await B.current.putMeta(m);
         setDocs((ds) => [...ds.filter((x) => x.id !== m.id), m]);
@@ -187,6 +188,83 @@ export default function App() {
       toast('백업을 불러왔어요');
     } catch (e) { failSave(e); }
   }, [ask, toast, setDocs, setFolders, failSave]);
+
+  /* ---------- 동기화: 서버에서 온 글을 이 기기에 반영 ---------- */
+  const syncApp = useMemo(() => {
+    const openEditor = (id) => (editorApi.current?.id === id ? editorApi.current : null);
+    return {
+      flush: async () => { await editorApi.current?.flush(); },
+      metas: () => B.current.metas(),
+      folders: () => B.current.folders(),
+      getBody: (id) => B.current.getBody(id),
+      // seen: 동기화가 비교할 때 본 수정 표시. 그사이 또 고쳤으면 덮어쓰지 않고 false
+      apply: async (kind, rec, html, seen) => {
+        if (kind === 'folder') {
+          const cur = foldersRef.current.find((f) => f.id === rec.id);
+          if (cur ? modOf(cur) !== seen : seen != null) return false;
+          setFolders((fs) => [...fs.filter((f) => f.id !== rec.id), rec]);
+          await queue('f:' + rec.id, () => B.current.putFolder(rec));
+          return true;
+        }
+        const ok = () => {
+          const cur = getDoc(rec.id);
+          return (cur ? modOf(cur) === seen : seen == null) && !openEditor(rec.id)?.dirty();
+        };
+        if (!ok()) return false;
+        await saveBody(rec.id, html);
+        if (!ok()) return false;
+        const changed = getDoc(rec.id)?.updated !== rec.updated;
+        setDocs((ds) => [...ds.filter((d) => d.id !== rec.id), rec]);
+        if (changed && openEditor(rec.id)) setReload((n) => n + 1);
+        await queue('m:' + rec.id, () => B.current.putMeta(rec));
+        return true;
+      },
+      remove: async (kind, id, seen) => {
+        if (kind === 'folder') {
+          if (modOf(foldersRef.current.find((f) => f.id === id)) !== seen) return false;
+          setFolders((fs) => fs.filter((f) => f.id !== id));
+          await queue('f:' + id, () => B.current.delFolder(id));
+          return true;
+        }
+        const ed = openEditor(id);
+        if (modOf(getDoc(id)) !== seen || ed?.dirty()) return false;
+        setDocs((ds) => ds.filter((d) => d.id !== id));
+        if (ed) { editorApi.current = null; location.hash = 'home'; toast('다른 기기에서 삭제한 글이에요'); }
+        await queue('b:' + id, () => B.current.delBody(id));
+        await queue('m:' + id, () => B.current.delMeta(id));
+        return true;
+      },
+    };
+  }, [setDocs, setFolders, saveBody, toast]);
+  const sync = useSync({ ready: canSync, app: syncApp, docs, folders, ask, toast });
+
+  // 같은 브라우저의 다른 탭에서 바뀐 내용을, 이 탭으로 돌아왔을 때 다시 읽음
+  useEffect(() => {
+    if (!canSync) return;
+    const onFocus = async () => {
+      if (document.hidden) return;
+      const [m, f] = await Promise.all([B.current.metas(), B.current.folders()]).catch(() => []);
+      if (!m) return;
+      const old = docsRef.current, api = editorApi.current;
+      const merge = (cur, saved) => {
+        const by = new Map(cur.map((x) => [x.id, x]));
+        const next = saved.map((x) => (modOf(by.get(x.id)) >= modOf(x) ? by.get(x.id) : x));
+        const ids = new Set(saved.map((x) => x.id));
+        next.push(...cur.filter((x) => x.fresh && !ids.has(x.id)));
+        return next.length === cur.length && next.every((x) => by.get(x.id) === x) ? cur : next;
+      };
+      if (api && !api.dirty()) {
+        const a = old.find((d) => d.id === api.id), b = m.find((d) => d.id === api.id);
+        if (a && b && modOf(b) > modOf(a) && a.updated !== b.updated) setReload((n) => n + 1);
+        if (a && !b && !a.fresh) location.hash = 'home';
+      }
+      if (!(api && api.dirty())) setDocs((cur) => merge(cur, m));
+      setFolders((cur) => merge(cur, f));
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => { window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); };
+  }, [canSync, setDocs, setFolders]);
 
   /* ---------- 화면 전환 (#doc-아이디 / #home) ---------- */
   useEffect(() => {
@@ -196,7 +274,7 @@ export default function App() {
       if (api && api.id !== next) {
         const { id, empty } = await api.flush();
         // 제목도 본문도 없는 새 글은 남기지 않음
-        if (empty) { setDocs((ds) => ds.filter((d) => d.id !== id)); B.current.delMeta(id).catch(() => {}); B.current.delBody(id).catch(() => {}); }
+        if (empty) { setDocs((ds) => ds.filter((d) => d.id !== id)); B.current.delMeta(id).then(() => noteDelete('doc', id)).catch(() => {}); B.current.delBody(id).catch(() => {}); }
       }
       setOpenId(next);
       window.scrollTo(0, 0);
@@ -213,7 +291,8 @@ export default function App() {
   if (openDoc)
     return (
       <Editor
-        key={openDoc.id}
+        key={openDoc.id + ':' + reload}
+        sync={sync}
         doc={openDoc}
         folders={folders}
         apiRef={editorApi}
@@ -233,6 +312,7 @@ export default function App() {
       folders={folders}
       loaded={loaded}
       notice={notice}
+      sync={sync}
       actions={{ newDoc, updateDoc, purgeDoc, dupDoc, trashDoc, createFolder, renameFolder, deleteFolder, exportAll, importAll }}
     />
   );

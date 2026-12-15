@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from './Icon.jsx';
+import SyncButton from './SyncButton.jsx';
 import { useUI } from './UI.jsx';
 import { LS, STATUS, cleanHTML, countText, esc, fmt, hydrate, parseEmbed, resizeImg, sanitize, saveFile, toDataURL } from '../lib/util.js';
 
@@ -14,7 +15,7 @@ const figHTML = (kind, src, alt = '') =>
     ? `<figure class="img" data-size="l"><img src="${esc(src)}" alt="${esc(alt)}"></figure><p><br></p>`
     : `<figure class="vid" data-size="l"><video src="${esc(src)}" controls playsinline preload="metadata"></video></figure><p><br></p>`;
 
-export default function Editor({ doc, folders, apiRef, loadBody, saveBody, updateDoc, createFolder, newDoc, dupDoc, failSave }) {
+export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody, updateDoc, createFolder, newDoc, dupDoc, failSave }) {
   const { ask, menu, popKey, toast } = useUI();
   const edRef = useRef(), titleRef = useRef(), paperRef = useRef(), imgRef = useRef(), vidRef = useRef();
   const docRef = useRef(doc);
@@ -134,6 +135,7 @@ export default function Editor({ doc, folders, apiRef, loadBody, saveBody, updat
   useEffect(() => {
     apiRef.current = {
       id: doc.id,
+      dirty: () => dirty.current,
       flush: async () => {
         clearTimeout(saveT.current);
         if (!edRef.current) return { id: doc.id, empty: false };
@@ -448,6 +450,7 @@ export default function Editor({ doc, folders, apiRef, loadBody, saveBody, updat
             </div>
           </div>
           <span className={'badge s-' + (doc.status || 'draft')}>{STATUS[doc.status] || '초안'}</span>
+          <SyncButton sync={sync} />
           <button className="ib" type="button" aria-label="집중 모드" title="집중 모드" onClick={toggleFocus}><Icon name="focus" /></button>
           <button className="ib" type="button" aria-label="문서 설정" title="문서 설정" onClick={() => setSheet(true)}><Icon name="gear" /></button>
         </div>

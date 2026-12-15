@@ -1,9 +1,10 @@
 import { useMemo, useRef, useState } from 'react';
 import Icon from './Icon.jsx';
+import SyncButton from './SyncButton.jsx';
 import { useUI } from './UI.jsx';
 import { LS, STATUS, fmt, when } from '../lib/util.js';
 
-export default function Home({ docs, folders, loaded, notice, actions }) {
+export default function Home({ docs, folders, loaded, notice, sync, actions }) {
   const { ask, menu } = useUI();
   const [view, setViewState] = useState(() => LS.get('view', 'all'));
   const [q, setQ] = useState('');
@@ -116,6 +117,7 @@ export default function Home({ docs, folders, loaded, notice, actions }) {
           <Icon name="search" />
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="검색" aria-label="제목, 내용 첫머리, 메모 검색" />
         </label>
+        <SyncButton sync={sync} />
         <button className="ib" type="button" aria-label="백업" title="백업" onClick={(e) => backupMenu(e.currentTarget)}><Icon name="dl" /></button>
       </header>
 
@@ -128,7 +130,7 @@ export default function Home({ docs, folders, loaded, notice, actions }) {
           <h3 />
           <Nv i={trash} />
         </nav>
-        <div className="side-foot"><span>이 브라우저에 저장돼요 · 가끔 백업해 두세요</span></div>
+        <div className="side-foot"><span>{sync.user ? '로그인한 다른 기기에서도 이어 쓸 수 있어요' : '이 브라우저에만 저장돼요 · 로그인하면 다른 기기에서도 볼 수 있어요'}</span></div>
       </aside>
 
       <div id="main">

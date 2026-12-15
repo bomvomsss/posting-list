@@ -18,7 +18,7 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .btn.danger{color:#fff;background:#c0392b;border-color:#c0392b}
 .ib{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:10px;flex:none}
 .ib:hover{background:var(--tint)}
-input[type=text],input[type=search],input[type=url],input[type=number],select,textarea{font-size:16px;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);width:100%}
+input[type=text],input[type=search],input[type=url],input[type=email],input[type=number],select,textarea{font-size:16px;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);width:100%}
 
 /* ---------- home ---------- */
 #home{display:grid;grid-template-columns:256px minmax(0,1fr);grid-template-rows:auto 1fr;min-height:100vh}
@@ -88,6 +88,8 @@ input[type=text],input[type=search],input[type=url],input[type=number],select,te
 .empty{grid-column:1/-1;text-align:center;padding:56px 16px;color:var(--mute);font-size:14px}
 .empty b{display:block;font:500 18px/1.3 var(--sans);color:var(--ink);margin-bottom:8px}
 #fab{position:fixed;right:20px;bottom:calc(20px + var(--sab));display:none;width:56px;height:56px;border-radius:16px;background:var(--acc);color:var(--acc-ink);box-shadow:0 4px 14px #0004;place-items:center;z-index:5}
+
+.sync.bad{color:light-dark(#c0392b,#ff8a7a)}.login{flex:none;white-space:nowrap}
 
 /* ---------- editor ---------- */
 #editor{min-height:100vh;display:flex;flex-direction:column}
@@ -228,6 +230,7 @@ body.focus #sbar{opacity:.35}body.focus #sbar:hover{opacity:1}
  .info{padding:10px}
  #grid.list .info{display:block}#grid.list .card{padding:10px 4px}
  #grid.list .card h2{margin-bottom:4px}#grid.list .card .meta{gap:4px 10px;font-size:12px}
+ .login{border-color:transparent;background:none;padding:0 12px;min-height:44px}.login span{display:none}
  .ebar{padding:6px 4px 2px;gap:0}
  .ebar .badge,.trow .ib{display:none}
  .tgrow{flex:1;max-width:none}.tgrow::after{display:none}

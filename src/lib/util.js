@@ -7,6 +7,22 @@ export const esc = (s) =>
 export const timeout = (p, ms) => Promise.race([p, new Promise((_, j) => setTimeout(() => j(new Error('timeout')), ms))]);
 export const STATUS = { idea: '구상', draft: '초안', revise: '퇴고', done: '완성' };
 
+// 기기에서 마지막으로 고친 표시. 동기화할 때 바뀐 글을 찾는 데 씀
+export const modOf = (r) => r?.mod || r?.updated || r?.order || 0;
+export const nextMod = (r) => Math.max(Date.now(), modOf(r) + 1);
+
+// 백업 파일이나 서버에서 온 정보를 알맞은 모양으로 맞춤
+export const normMeta = (d, id) => {
+  const updated = +d.updated || Date.now();
+  return {
+    id, title: String(d.title || '').slice(0, 200), excerpt: String(d.excerpt || '').slice(0, 200),
+    folder: String(d.folder || ''), status: STATUS[d.status] ? d.status : 'draft', pinned: !!d.pinned, trashed: !!d.trashed, trashedAt: +d.trashedAt || 0,
+    created: +d.created || Date.now(), updated, mod: +d.mod || updated, chars: +d.chars || 0, nospace: +d.nospace || 0,
+    goal: +d.goal || 0, memo: String(d.memo || '').slice(0, 2000),
+  };
+};
+export const normFolder = (f, id) => ({ id, name: String(f.name || '폴더').slice(0, 60), order: +f.order || 0, mod: modOf(f) });
+
 export const LS = {
   get(k, d) {
     try {
