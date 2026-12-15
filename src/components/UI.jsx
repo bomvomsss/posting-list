@@ -3,6 +3,7 @@ import Icon from './Icon.jsx';
 
 // 대화상자(ask), 팝업 메뉴(menu), 알림(toast)을 앱 어디서나 부를 수 있게 하는 컨텍스트
 const UICtx = createContext(null);
+export const ALT = Symbol('alt'); // 대화상자의 보조 버튼(alt)을 눌렀을 때 ask가 돌려주는 값
 export const useUI = () => useContext(UICtx);
 
 export function UIProvider({ children }) {
@@ -31,7 +32,7 @@ export function UIProvider({ children }) {
   );
 }
 
-function Dialog({ title, message, input, options, label, value, placeholder, ok, danger, onDone }) {
+function Dialog({ title, message, input, options, label, value, placeholder, ok, alt, danger, onDone }) {
   const [v, setV] = useState(value ?? '');
   const ref = useRef();
   useEffect(() => {
@@ -61,6 +62,7 @@ function Dialog({ title, message, input, options, label, value, placeholder, ok,
           </>
         ) : null}
         <div className="row">
+          {alt && <button className="btn alt" type="button" onClick={() => onDone(ALT)}>{alt}</button>}
           <button className="btn" type="button" onClick={() => onDone(null)}>취소</button>
           <button className={'btn ' + (danger ? 'danger' : 'pri')} type="submit" ref={hasField ? undefined : ref}>{ok || '확인'}</button>
         </div>

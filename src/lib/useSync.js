@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { linkError, sb } from './supabase.js';
 import { mediaStore, syncOnce } from './sync.js';
 import { LS } from './util.js';
+import { ALT } from '../components/UI.jsx';
 
 const authMessage = (e) =>
-  e.status === 429 ? '메일을 너무 자주 보냈어요. 한 시간쯤 뒤에 다시 시도해 주세요.'
+  /after \d+ seconds?/i.test(e.message) ? '방금 메일을 보냈어요. 1분쯤 기다렸다가 다시 시도해 주세요.'
+  : e.status === 429 ? '메일을 너무 자주 보냈어요. 한 시간쯤 뒤에 다시 시도해 주세요.'
   : e.code === 'email_address_not_authorized' ? '이 주소로는 메일을 보낼 수 없어요. Supabase에 가입한 이메일을 써 주세요.'
   : /signups? not allowed/i.test(e.message) ? '등록되지 않은 이메일이에요.'
   : e.code === 'otp_expired' ? '코드가 틀렸거나 만료됐어요.'
@@ -93,31 +95,34 @@ export function useSync({ ready, app, docs, folders, ask, toast }) {
   }, [active, run]);
 
   // 메일을 보낸 뒤 앱이 새로 열리거나 코드를 틀려도, 한 시간 안에는 메일을 다시 받지 않고 코드를 이어서 입력할 수 있음
+  // 메일을 보낸 뒤 앱이 새로 열리거나 코드를 틀려도, 한 시간 안에는 메일을 다시 받지 않고 코드를 이어서 입력할 수 있음
   const login = useCallback(async () => {
     const sent = LS.get('otp', null);
     let email = sent && Date.now() - sent.at < 36e5 ? sent.email : '';
-    if (!email) {
-      email = (await ask({
-        title: '로그인', message: '로그인하면 이 브라우저의 글이 내 계정에 올라가고, 다른 기기에서도 이어 쓸 수 있어요. 비밀번호 대신 이메일로 로그인 코드를 보내 드립니다.',
-        input: 'email', label: '이메일', placeholder: 'name@example.com', ok: '메일 받기',
-      }))?.trim();
-      if (!email) return;
-      toast('메일을 보내는 중…', 20000);
-      const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
-      if (error) { console.error(error); return toast(authMessage(error), 5000); }
-      LS.set('otp', { email, at: Date.now() });
-      toast('메일을 보냈어요');
+    for (;;) {
+      if (!email) {
+        email = (await ask({
+          title: '로그인', message: '로그인하면 이 브라우저의 글이 내 계정에 올라가고, 다른 기기에서도 이어 쓸 수 있어요. 비밀번호 대신 이메일로 로그인 코드를 보내 드립니다.',
+          input: 'email', label: '이메일', placeholder: 'name@example.com', value: sent?.email || '', ok: '메일 받기',
+        }))?.trim();
+        if (!email) return;
+        toast('메일을 보내는 중…', 20000);
+        const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
+        if (error) { console.error(error); return toast(authMessage(error), 6000); }
+        LS.set('otp', { email, at: Date.now() });
+        toast('메일을 보냈어요. 새 메일이 안 보이면 1분쯤 기다리거나 스팸함을 확인해 주세요.', 5000);
+      }
+      const v = await ask({
+        title: '로그인 코드 입력', message: `${email}로 보낸 가장 최근 메일의 숫자 코드를 입력하거나, 메일의 링크를 눌러 주세요.`,
+        input: 'text', label: '숫자 코드', ok: '로그인', alt: '메일 다시 보내기',
+      });
+      if (v === ALT) { LS.set('otp', null); email = ''; continue; }
+      const token = (v || '').replace(/\D/g, '');
+      if (!token) return;
+      const { error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
+      if (error) { console.error(error); return toast(authMessage(error), 6000); }
+      return toast('로그인했어요');
     }
-    const v = await ask({
-      title: '로그인 코드 입력', message: `${email}로 보낸 메일의 숫자 코드를 입력하거나, 메일의 링크를 눌러 주세요. 메일을 다시 받으려면 빈칸으로 두고 확인을 누르세요.`,
-      input: 'text', label: '숫자 코드', ok: '확인',
-    });
-    if (v == null) return;
-    const token = v.replace(/\D/g, '');
-    if (!token) { LS.set('otp', null); return toast('로그인을 다시 누르면 메일을 새로 보낼 수 있어요', 4000); }
-    const { error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
-    if (error) { console.error(error); return toast(authMessage(error), 5000); }
-    toast('로그인했어요');
   }, [ask, toast]);
   useEffect(() => { if (uid) LS.set('otp', null); }, [uid]);
 

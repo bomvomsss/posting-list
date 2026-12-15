@@ -183,6 +183,7 @@ body.focus #sbar{opacity:.35}body.focus #sbar:hover{opacity:1}
 .dlg p{color:var(--mute);margin:0 0 14px;font-size:15px}
 .dlg label{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 .dlg .row{display:flex;gap:8px;justify-content:flex-end;margin-top:20px;flex-wrap:wrap}
+.dlg .row .alt{margin-right:auto;border-color:transparent;background:none;padding:0 8px;text-decoration:underline}
 #sheet{position:fixed;top:0;right:0;bottom:0;width:min(360px,100%);background:var(--paper);z-index:31;border-left:1px solid var(--line);padding:calc(16px + var(--sat)) 20px calc(24px + var(--sab));overflow:auto;box-shadow:-10px 0 40px #0003}
 #sheet h2{font:700 21px/1.3 var(--sans);margin:0;flex:1}
 #sheet .hd{display:flex;align-items:center;margin-bottom:8px}
