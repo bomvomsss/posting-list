@@ -144,6 +144,17 @@ export default function App() {
     setFolders((fs) => fs.map((x) => (x.id === id ? nf : x)));
   }, [ask, setFolders, failSave]);
 
+  // ids 순서대로 폴더 순서를 1, 2, 3…으로 다시 매김 (바뀐 폴더만 저장해서 다른 기기에도 전해짐)
+  const reorderFolders = useCallback(async (ids) => {
+    const cur = foldersRef.current;
+    const next = cur.map((f) => {
+      const i = ids.indexOf(f.id);
+      return i < 0 || f.order === i + 1 ? f : { ...f, order: i + 1, mod: nextMod(f) };
+    });
+    setFolders(next);
+    for (const f of next) if (!cur.includes(f)) await queue('f:' + f.id, () => B.current.putFolder(f)).catch(failSave);
+  }, [setFolders, failSave]);
+
   const deleteFolder = useCallback(async (id) => {
     if (!(await ask({ title: '폴더를 삭제할까요?', message: '폴더 안의 글은 지워지지 않고 미분류로 옮겨집니다.', ok: '폴더 삭제', danger: true }))) return false;
     for (const d of docsRef.current.filter((d) => d.folder === id)) updateDoc(d.id, { folder: '' }).catch(() => {});
@@ -294,6 +305,7 @@ export default function App() {
         key={openDoc.id + ':' + reload}
         sync={sync}
         doc={openDoc}
+        docs={docs}
         folders={folders}
         apiRef={editorApi}
         loadBody={loadBody}
@@ -313,7 +325,7 @@ export default function App() {
       loaded={loaded}
       notice={notice}
       sync={sync}
-      actions={{ newDoc, updateDoc, purgeDoc, dupDoc, trashDoc, createFolder, renameFolder, deleteFolder, exportAll, importAll }}
+      actions={{ newDoc, updateDoc, purgeDoc, dupDoc, trashDoc, createFolder, renameFolder, reorderFolders, deleteFolder, exportAll, importAll }}
     />
   );
 }

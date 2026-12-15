@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from './Icon.jsx';
+import FindBar from './FindBar.jsx';
 import SyncButton from './SyncButton.jsx';
 import { useUI } from './UI.jsx';
-import { LS, STATUS, cleanHTML, countText, esc, fmt, hydrate, parseEmbed, resizeImg, sanitize, saveFile, toDataURL } from '../lib/util.js';
+import { pasteHTML } from '../lib/paste.js';
+import { LS, cleanHTML, countText, esc, fmt, hydrate, parseEmbed, resizeImg, sanitize, saveFile, toDataURL } from '../lib/util.js';
 
 const DEFAULT_PREFS = { indent: false, outline: true };
 const STATE_CMDS = ['bold', 'italic', 'underline', 'strikeThrough', 'insertUnorderedList', 'insertOrderedList', 'justifyCenter', 'justifyRight'];
@@ -13,7 +15,7 @@ const figHTML = (kind, src, alt = '') =>
     ? `<figure class="img" data-size="l"><img src="${esc(src)}" alt="${esc(alt)}"></figure><p><br></p>`
     : `<figure class="vid" data-size="l"><video src="${esc(src)}" controls playsinline preload="metadata"></video></figure><p><br></p>`;
 
-export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody, updateDoc, createFolder, newDoc, dupDoc, failSave }) {
+export default function Editor({ sync, doc, docs, folders, apiRef, loadBody, saveBody, updateDoc, createFolder, newDoc, dupDoc, failSave }) {
   const { ask, menu, popKey, toast } = useUI();
   const edRef = useRef(), titleRef = useRef(), paperRef = useRef(), imgRef = useRef(), vidRef = useRef();
   const docRef = useRef(doc);
@@ -25,23 +27,30 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
   const [loading, setLoading] = useState(!doc.fresh);
   const [saved, setSaved] = useState({ text: '', err: false });
   const [counts, setCounts] = useState({ all: doc.chars || 0, ns: doc.nospace || 0, ms: 0, words: 0, paras: 0, text: '' });
-  const [heads, setHeads] = useState([]); // 문서 개요 (제목 1·2)
   const [selCount, setSelCount] = useState(0);
   const [active, setActive] = useState({});
   const [mbar, setMbar] = useState(null);
   const [ltip, setLtip] = useState(null);
   const [sheet, setSheet] = useState(false);
   const [focus, setFocus] = useState(false);
+  const [find, setFind] = useState(null); // 찾기·바꾸기 막대
   const [prefs, setPrefsState] = useState(() => ({ ...DEFAULT_PREFS, ...LS.get('prefs', {}) }));
   const setPrefs = (p) => setPrefsState((o) => { const n = { ...o, ...p }; LS.set('prefs', n); return n; });
 
-  // 글자수와 개요를 다시 계산
+  // 글자수를 다시 계산
   const refresh = useCallback(() => {
     const ed = edRef.current;
     if (!ed) return;
     setCounts(countText(ed));
-    setHeads([...ed.querySelectorAll('h1,h2')].map((n, i) => ({ i, level: +n.tagName[1], text: n.textContent.trim() })).filter((x) => x.text));
   }, []);
+
+  // 왼쪽 문서 목록: 홈과 같은 폴더 순서로 묶고, 폴더 안은 최근 수정순
+  const fNames = new Map(folders.map((f) => [f.id, f.name]));
+  const others = docs.filter((d) => !d.trashed && (!d.fresh || d.id === doc.id)).sort((a, b) => b.updated - a.updated);
+  const docGroups = [
+    ...[...folders].sort((a, b) => (a.order || 0) - (b.order || 0) || a.name.localeCompare(b.name, 'ko')).map((f) => ({ id: f.id, name: f.name, docs: others.filter((d) => d.folder === f.id) })),
+    { id: '', name: '미분류', docs: others.filter((d) => !d.folder || !fNames.has(d.folder)) },
+  ].filter((g) => g.docs.length);
 
   /* ---------- 본문 불러오기 ---------- */
   useEffect(() => {
@@ -186,6 +195,12 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
     for (const c of STATE_CMDS) { try { a[c] = document.queryCommandState(c); } catch { a[c] = false; } }
     setActive(a);
   };
+  // 본문에서 고른 글자가 있으면 그걸로 찾기 시작
+  const openFind = (replace = false) => {
+    const s = getSelection();
+    const t = s.rangeCount && inEd(s.anchorNode) ? s.toString() : '';
+    setFind((o) => ({ seed: t && !t.includes('\n') ? t.slice(0, 100) : '', replace: replace || !!o?.replace, n: (o?.n || 0) + 1 }));
+  };
   const cmd = (c, v = null) => { restoreRange(); document.execCommand(c, false, v); changed(); updActive(); };
   const block = (tag) => {
     restoreRange();
@@ -287,7 +302,7 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
     { t: '일반 텍스트', k: 'Ctrl+Alt+0', on: styleName === '일반 텍스트', fn: () => setBlock('p') },
     { t: '제목 1', k: 'Ctrl+Alt+1', on: !!active.h1, fn: () => setBlock('h1') },
     { t: '제목 2', k: 'Ctrl+Alt+2', on: !!active.h2, fn: () => setBlock('h2') },
-    { t: '인용', on: !!active.blockquote, fn: () => block('blockquote') },
+    { t: '인용', on: !!active.blockquote, fn: () => setBlock('blockquote') },
   ];
 
   // [키, 설명, 실행, 아이콘, 글자, 추가 클래스]
@@ -302,7 +317,8 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
     ['justifyRight', '오른쪽 정렬', () => cmd('justifyRight'), 'ar'],
     '|',
     ['insertUnorderedList', '글머리 목록', () => cmd('insertUnorderedList'), 'ul'], ['insertOrderedList', '번호 목록', () => cmd('insertOrderedList'), 'ol'], '|',
-    ['clear', '서식 지우기', clearFmt, 'clear'],
+    ['clear', '서식 지우기', clearFmt, 'clear'], '|',
+    ['find', '찾기·바꾸기 (Ctrl+F)', () => openFind(), 'search'],
   ];
 
   /* ---------- 그림·영상 선택 막대 ---------- */
@@ -337,6 +353,7 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
     const k = (e) => {
       const m = e.metaKey || e.ctrlKey;
       if (m && e.key.toLowerCase() === 's') { e.preventDefault(); dirty.current = true; saveNow(); }
+      if (m && !e.altKey && !e.shiftKey && (e.code === 'KeyF' || e.code === 'KeyH')) { e.preventDefault(); openFind(e.code === 'KeyH'); }
       if (m && e.key.toLowerCase() === 'k' && inEd(getSelection().anchorNode)) { e.preventDefault(); linkDlg(); }
       if (m && e.altKey && inEd(getSelection().anchorNode) && ['Digit0', 'Digit1', 'Digit2'].includes(e.code)) {
         e.preventDefault();
@@ -397,10 +414,12 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
     편집: () => [
       { t: '실행 취소', ic: 'undo', k: 'Ctrl+Z', fn: () => cmd('undo') },
       { t: '다시 실행', ic: 'redo', k: 'Ctrl+Y', fn: () => cmd('redo') }, '|',
+      { t: '찾기', ic: 'search', k: 'Ctrl+F', fn: () => openFind() },
+      { t: '찾아 바꾸기', ic: 'search', k: 'Ctrl+H', fn: () => openFind(true) }, '|',
       { t: '전체 선택', ic: 'all', k: 'Ctrl+A', fn: () => { restoreRange(); document.execCommand('selectAll'); } },
     ],
     보기: () => [
-      { t: '문서 개요', on: prefs.outline, fn: () => setPrefs({ outline: !prefs.outline }) },
+      { t: '문서 목록', on: prefs.outline, fn: () => setPrefs({ outline: !prefs.outline }) },
       { t: '문단 첫 줄 들여쓰기', on: prefs.indent, fn: () => setPrefs({ indent: !prefs.indent }) }, '|',
       { t: '집중 모드', on: focus, fn: toggleFocus },
     ],
@@ -445,7 +464,6 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
               ))}
             </div>
           </div>
-          <span className={'badge s-' + (doc.status || 'draft')}>{STATUS[doc.status] || '초안'}</span>
           <SyncButton sync={sync} />
           <button className="ib" type="button" aria-label="집중 모드" title="집중 모드" onClick={toggleFocus}><Icon name="focus" /></button>
           <button className="ib" type="button" aria-label="문서 설정" title="문서 설정" onClick={() => setSheet(true)}><Icon name="gear" /></button>
@@ -454,25 +472,38 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
           {TB.map((t, i) =>
             t === '|' ? <span key={i} className="sep" />
             : t === 'style' ? (
-              <button key={t} className="pick" type="button" title="문단 스타일" aria-haspopup="menu" onClick={(e) => menu(e.currentTarget, styleItems(), { left: true })}>
-                <span>{styleName}</span><Icon name="down" size={16} />
-              </button>
+              <span key={t} className="styles" role="group" aria-label="문단 스타일">
+                {styleItems().map((s) => (
+                  <button key={s.t} type="button" className={s.on ? 'on' : ''} aria-pressed={s.on} title={s.k ? `${s.t} (${s.k})` : s.t} onClick={s.fn}>
+                    {s.t === '일반 텍스트' ? '일반' : s.t}
+                  </button>
+                ))}
+              </span>
             ) : (
               <button key={t[0]} className={`ib ${t[5] || ''} ${active[t[0]] ? 'on' : ''}`} type="button" title={t[1]} aria-label={t[1]} onClick={t[2]}>
                 {t[3] ? <Icon name={t[3]} /> : t[4]}
               </button>
             ))}
         </div>
+        {find && <FindBar edRef={edRef} open={find} onChanged={changed} toast={toast} onClose={() => setFind(null)} />}
       </header>
 
       <div id="work" className={prefs.outline ? 'ol' : ''}>
         {prefs.outline && (
-          <nav id="outline" aria-label="문서 개요">
-            <div className="hd"><h2>문서 개요</h2>
-              <button className="ib sm" type="button" aria-label="개요 닫기" title="개요 닫기" onClick={() => setPrefs({ outline: false })}><Icon name="x" /></button></div>
-            {heads.length ? heads.map((h) => (
-              <button key={h.i} type="button" className={'l' + h.level} onClick={() => edRef.current.querySelectorAll('h1,h2')[h.i]?.scrollIntoView({ behavior: 'smooth' })}>{h.text}</button>
-            )) : <p>본문에 제목 1, 제목 2를 넣으면 여기에 표시돼요.</p>}
+          <nav id="outline" aria-label="문서 목록">
+            <div className="hd"><h2>문서 목록</h2>
+              <button className="ib sm" type="button" aria-label="목록 닫기" title="목록 닫기" onClick={() => setPrefs({ outline: false })}><Icon name="x" /></button></div>
+            {docGroups.map((g) => (
+              <div key={g.id || 'none'} className="dgrp">
+                {docGroups.length > 1 || g.id ? <h3><Icon name={g.id ? 'folder' : 'inbox'} size={15} />{g.name}</h3> : null}
+                {g.docs.map((d) => (
+                  <a key={d.id} href={'#doc-' + d.id} className={(d.id === doc.id ? 'on' : '') + (d.title ? '' : ' none')} aria-current={d.id === doc.id ? 'page' : undefined}
+                    title={d.title || '제목 없음'}>
+                    {d.id === doc.id ? (title || '제목 없음') : (d.title || '제목 없음')}
+                  </a>
+                ))}
+              </div>
+            ))}
           </nav>
         )}
       <div id="paperwrap">
@@ -510,7 +541,10 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
               e.preventDefault();
               const url = t.trim();
               if (/^https:\/\/\S+$/.test(url) && parseEmbed(url).kind !== 'link') { keepRange(); embedDlg(url); return; }
-              // 붙여 넣을 때 다른 곳의 서식은 버리고 글자만 문단으로 넣음
+              // 서식이 있으면 문단·제목·인용·목록·링크·굵게 등과 정렬만 남겨서 넣음 (Ctrl+Shift+V는 글자만)
+              const html = cd.getData('text/html');
+              const rich = html ? pasteHTML(html) : '';
+              if (rich) { document.execCommand('insertHTML', false, rich); hydrate(edRef.current); changed(); return; }
               if (!t.includes('\n')) document.execCommand('insertText', false, t);
               else document.execCommand('insertHTML', false, t.replace(/\r\n?/g, '\n').split('\n').map((l) => `<p>${l ? esc(l) : '<br>'}</p>`).join(''));
               changed();
@@ -585,11 +619,6 @@ export default function Editor({ sync, doc, folders, apiRef, loadBody, saveBody,
 function Sheet({ doc, folders, counts, prefs, setPrefs, onClose, setMeta, createFolder, onCopy, onTxt, onHtml, onDup, onTrash }) {
   const [memo, setMemo] = useState(doc.memo || '');
   const memoT = useRef();
-  const Seg = ({ items, value, onPick }) => (
-    <div className="seg">
-      {items.map(([k, t]) => <button key={k} type="button" className={value === k ? 'on' : ''} onClick={() => onPick(k)}>{t}</button>)}
-    </div>
-  );
   return (
     <>
       <div style={{ position: 'fixed', inset: 0, zIndex: 30, background: '#0004' }} onClick={onClose} />
@@ -610,8 +639,6 @@ function Sheet({ doc, folders, counts, prefs, setPrefs, onClose, setMeta, create
         }}>
           {[['', '미분류'], ...folders.map((f) => [f.id, f.name]), ['__new', '+ 새 폴더 만들기']].map(([k, t]) => <option key={k} value={k}>{t}</option>)}
         </select>
-        <label style={{ fontSize: 14, marginTop: 10, display: 'block' }}>진행 상태</label>
-        <Seg items={Object.entries(STATUS)} value={doc.status || 'draft'} onPick={(k) => setMeta({ status: k })} />
         <label style={{ fontSize: 14, marginTop: 10, display: 'block' }} htmlFor="s-memo">메모 (검색에 포함)</label>
         <textarea id="s-memo" rows={3} placeholder="등장인물, 줄거리 메모 등" value={memo} onChange={(e) => {
           const v = e.target.value.slice(0, 2000);
