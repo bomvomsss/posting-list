@@ -94,7 +94,7 @@ export default function Home({ docs, folders, loaded, notice, sync, actions }) {
   const sub = !loaded ? '서재를 불러오는 중…'
     : v === 'trash' ? '휴지통의 글은 직접 지우기 전까지 남아 있어요'
     : v.startsWith('f:') ? `${cur.n}편 · ${fmt(live.filter((d) => d.folder === v.slice(2)).reduce((s, d) => s + (d.chars || 0), 0))}자`
-    : `${live.length}편 · 모두 ${fmt(live.reduce((s, d) => s + (d.chars || 0), 0))}자`;
+    : `총 ${live.length}편`;
 
   const open = (d) => { location.hash = 'doc-' + d.id; };
   const newDoc = () => actions.newDoc(v);
